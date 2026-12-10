@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "name": "ziran/grants",
-  "description": "Paid content on the Waozi node: prices, ownership, download grants and pack checks.",
+  "name": "waozi/grants",
+  "description": "Prices, ownership, download grants and pack checks for Waozi apps.",
   "entries": {
     "grants": {
       "source": "grants.ts",

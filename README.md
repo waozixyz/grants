@@ -1,13 +1,14 @@
 # Grants
 
-Paid content on the Waozi node. A person buys a product, such as the Tai Chi
-course in Practice or Shovey Island, with Dew. The node keeps the purchase,
-charges its own price and hands out a short-lived grant for downloading the
-product's packs. A device never unlocks a product for itself, and a remembered
-answer never authorizes a download.
+Prices, ownership, download grants and pack checks for Waozi apps. A person
+buys a product, such as the Tai Chi course in Practice or Shovey Island, with
+Dew. The Waozi node keeps the purchase, charges its own price and hands out a
+short-lived grant for downloading the product's packs. A device never
+unlocks a product for itself, and a remembered answer never authorizes a
+download.
 
-The module is written in C (`grants.c`, `grants.h`). `grants.ts` types the
-same functions for TypeScript and Lua, and other C modules include
+The checks are C (`grants.c`, `grants.h`). `grants.ts` types them for
+TypeScript and Lua, `node.ts` makes the node calls, and C code includes
 `grants.h`.
 
 ## What it checks

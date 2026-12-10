@@ -7,6 +7,7 @@ import type {
 } from "ziran/mesh/account-request";
 import type { Transport } from "ziran/mesh/login";
 import type { ProductPrice } from "./grants";
+import { packBuffer } from "./grants";
 import {
   cancel as cancelTransfer,
   pollBytes,
@@ -88,11 +89,6 @@ export interface PackDownloadOperation {
   cancel: () => void;
 }
 
-const packMatches: (bytes: number[], size: number, sha256: string) => boolean =
-  native("grants.packMatches");
-const packFiles: (bytes: number[]) => { ok: boolean; error?: string } =
-  native("grants.packFiles");
-
 /** Downloads one catalog pack from its address (see packUrl): the bytes
     count only when they are exactly the catalog's size and SHA-256 and
     the container and its identities check. */
@@ -101,25 +97,28 @@ export function startPackDownload(
   size: number,
   sha256: string
 ): PackDownloadOperation {
+  const buffer = packBuffer(size, sha256);
   const started = startBytes({ url, headers: [], timeout: 120000, maxBytes: size });
   let id = started.state === "started" ? started.id : -1;
   let result: PackDownload =
-    started.state === "started"
+    started.state === "started" && buffer !== undefined
       ? { state: "pending" }
       : {
           state: "failed",
           reason: started.state === "error" ? started.error : started.state
         };
-  const bytes: number[] = [];
+  if (result.state === "failed") {
+    buffer?.close();
+    if (id >= 0) {
+      cancelTransfer(id);
+    }
+  }
   let reading = false;
   function finish(): PackDownload {
-    if (!packMatches(bytes, size, sha256)) {
-      return { state: "failed", reason: "pack does not match the catalog" };
-    }
-    const files = packFiles(bytes);
-    return files.ok
+    const bytes = buffer?.finish();
+    return bytes !== undefined
       ? { state: "done", bytes }
-      : { state: "failed", reason: files.error ?? "pack does not open" };
+      : { state: "failed", reason: "pack does not match or open" };
   }
   return {
     poll: () => {
@@ -134,14 +133,18 @@ export function startPackDownload(
         if (step.status !== 200) {
           result = { state: "failed", reason: "HTTP " + step.status };
           cancelTransfer(id);
+          buffer?.close();
           return result;
         }
         reading = true;
         return result;
       }
       if (step.state === "chunk") {
-        for (let index = 0; index < step.bytes.length; index++) {
-          bytes.push(step.bytes[index]);
+        if (buffer === undefined || !buffer.append(step.bytes)) {
+          result = { state: "failed", reason: "invalid pack chunk" };
+          cancelTransfer(id);
+          buffer?.close();
+          return result;
         }
         if (step.last) {
           result = finish();
@@ -152,11 +155,13 @@ export function startPackDownload(
         state: "failed",
         reason: step.state === "error" ? step.error : step.state
       };
+      buffer?.close();
       return result;
     },
     cancel: () => {
       if (result.state === "pending" && id >= 0) {
         cancelTransfer(id);
+        buffer?.close();
         result = { state: "failed", reason: "cancelled" };
       }
     }

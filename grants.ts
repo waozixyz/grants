@@ -80,3 +80,32 @@ export const packFiles: (
 /** One file of a pack, or undefined. */
 export const packFile: (bytes: number[], name: string) => number[] | undefined =
   native("grants.packFile");
+
+export interface PackArchive {
+  /** One file from the already authenticated container, or undefined. */
+  file: (name: string) => number[] | undefined;
+  /** A bounded window of the encoded archive, for durable chunk storage. */
+  part: (offset: number, length: number) => number[] | undefined;
+  /** Release the encoded archive. Safe to call more than once. */
+  close: () => void;
+}
+
+/** Authenticate and open a catalog pack once for repeated file reads.
+    Its owned copy is released by close(), or when the handle is collected. */
+export const openPack: (
+  bytes: number[],
+  size: number,
+  sha256: string
+) => PackArchive | undefined = native("grants.openPack");
+
+export interface PackBuffer {
+  /** Append at most 1 MiB; invalid bytes or overflow close the buffer. */
+  append: (bytes: number[]) => boolean;
+  /** Verify size, catalog SHA-256 and container; consume the buffer. */
+  finish: () => number[] | undefined;
+  close: () => void;
+}
+
+/** Assemble an HTTP-sized catalog pack in C, without per-byte host crossings. */
+export const packBuffer: (size: number, sha256: string) => PackBuffer | undefined =
+  native("grants.packBuffer");

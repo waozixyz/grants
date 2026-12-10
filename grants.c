@@ -762,6 +762,22 @@ static ZxValue native_pack_files(ZxRuntime *r, ZxValue self, const ZxValue *args
   return record(r, names, values, 2);
 }
 
+static ZxValue file_bytes(ZxRuntime *r, const ZxPackFile *file) {
+  if (!file) {
+    return zx_void();
+  }
+  ZxValue *items = malloc(sizeof *items * (file->data_length ? file->data_length : 1));
+  if (!items) {
+    zx_error("grants: out of memory");
+  }
+  for (size_t index = 0; index < file->data_length; index++) {
+    items[index] = zx_number(file->data[index]);
+  }
+  ZxValue result = zx_array(r, items, file->data_length);
+  free(items);
+  return result;
+}
+
 /* packFile(bytes, name) → that file's bytes, or undefined. */
 static ZxValue native_pack_file(ZxRuntime *r, ZxValue self, const ZxValue *args,
                                 size_t count) {
@@ -771,23 +787,199 @@ static ZxValue native_pack_file(ZxRuntime *r, ZxValue self, const ZxValue *args,
   char *name = string_argument(r, args, count, 1);
   ZxPack *pack = bytes && name ? zx_pack_open(bytes, length, NULL, 0) : NULL;
   const ZxPackFile *file = pack ? zx_pack_find(pack, name) : NULL;
-  ZxValue result = zx_void();
-  if (file) {
-    ZxValue *items =
-        malloc(sizeof *items * (file->data_length ? file->data_length : 1));
-    if (!items) {
-      zx_error("grants: out of memory");
-    }
-    for (size_t index = 0; index < file->data_length; index++) {
-      items[index] = zx_number(file->data[index]);
-    }
-    result = zx_array(r, items, file->data_length);
-    free(items);
-  }
+  ZxValue result = file_bytes(r, file);
   zx_pack_close(pack);
   free(bytes);
   free(name);
   return result;
+}
+
+typedef struct {
+  unsigned char *bytes;
+  ZxPack *pack;
+  size_t length;
+} OpenPack;
+
+static void close_pack(OpenPack *opened) {
+  zx_pack_close(opened->pack);
+  free(opened->bytes);
+  opened->pack = NULL;
+  opened->bytes = NULL;
+  opened->length = 0;
+}
+
+static void finalize_pack(void *data) {
+  OpenPack *opened = data;
+  close_pack(opened);
+  free(opened);
+}
+
+static const ZxClass open_pack_class = {.name = "Authenticated pack",
+                                        .finalize = finalize_pack};
+
+static ZxValue opened_file(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  OpenPack *opened = zx_userdata_data(self.heap->items[0], &open_pack_class);
+  char *name = string_argument(r, args, count, 0);
+  const ZxPackFile *file =
+      opened->pack && name ? zx_pack_find(opened->pack, name) : NULL;
+  ZxValue result = file_bytes(r, file);
+  free(name);
+  return result;
+}
+
+static ZxValue opened_close(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                            size_t count) {
+  (void)r;
+  (void)args;
+  (void)count;
+  close_pack(zx_userdata_data(self.heap->items[0], &open_pack_class));
+  return zx_void();
+}
+
+static ZxValue opened_part(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  OpenPack *opened = zx_userdata_data(self.heap->items[0], &open_pack_class);
+  if (!opened->pack || count < 2 || args[0].type != ZX_NUMBER ||
+      args[1].type != ZX_NUMBER || args[0].number < 0 || args[1].number < 0 ||
+      args[1].number > 1048576 || args[0].number > opened->length ||
+      args[1].number > opened->length - args[0].number ||
+      args[0].number != floor(args[0].number) ||
+      args[1].number != floor(args[1].number)) {
+    return zx_void();
+  }
+  ZxPackFile window = {.data = opened->bytes + (size_t)args[0].number,
+                       .data_length = (size_t)args[1].number};
+  return file_bytes(r, &window);
+}
+
+static ZxValue native_open_pack(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                size_t count) {
+  (void)self;
+  if (count < 3 || args[1].type != ZX_NUMBER || args[1].number <= 0 ||
+      args[1].number > ZX_PACK_BYTES_MAX || args[1].number != floor(args[1].number)) {
+    return zx_void();
+  }
+  size_t length = 0;
+  unsigned char *bytes = byte_array(args[0], &length);
+  char *sha256 = string_argument(r, args, count, 2);
+  ZxPack *pack =
+      bytes && sha256 &&
+              zx_grants_pack_matches(bytes, length, (size_t)args[1].number, sha256)
+          ? zx_pack_open(bytes, length, NULL, 0)
+          : NULL;
+  free(sha256);
+  OpenPack *opened = pack ? calloc(1, sizeof *opened) : NULL;
+  if (!opened) {
+    zx_pack_close(pack);
+    free(bytes);
+    return zx_void();
+  }
+  opened->bytes = bytes;
+  opened->pack = pack;
+  opened->length = length;
+  ZxValue state = zx_userdata(r, &open_pack_class, opened, zx_void());
+  static const char *const names[] = {"file", "part", "close"};
+  ZxValue methods[] = {zx_native_closure(r, opened_file, &state, 1),
+                       zx_native_closure(r, opened_part, &state, 1),
+                       zx_native_closure(r, opened_close, &state, 1)};
+  return record(r, names, methods, 3);
+}
+
+typedef struct {
+  unsigned char *bytes;
+  size_t size, used;
+  char sha256[65];
+} PackBuffer;
+
+static void clear_buffer(PackBuffer *buffer) {
+  free(buffer->bytes);
+  buffer->bytes = NULL;
+}
+
+static void finalize_buffer(void *data) {
+  clear_buffer(data);
+  free(data);
+}
+
+static const ZxClass buffer_class = {.name = "Catalog pack buffer",
+                                     .finalize = finalize_buffer};
+
+static ZxValue buffer_append(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                             size_t count) {
+  (void)r;
+  PackBuffer *buffer = zx_userdata_data(self.heap->items[0], &buffer_class);
+  int valid = buffer->bytes && count && args[0].type == ZX_ARRAY;
+  const ZxHeap *chunk = valid ? args[0].heap : NULL;
+  valid =
+      valid && chunk->length <= 1048576 && chunk->length <= buffer->size - buffer->used;
+  for (size_t i = 0; valid && i < chunk->length; i++) {
+    ZxValue byte = chunk->items[i];
+    valid = byte.type == ZX_NUMBER && byte.number >= 0 && byte.number <= 255 &&
+            byte.number == floor(byte.number);
+    if (valid) {
+      buffer->bytes[buffer->used++] = (unsigned char)byte.number;
+    }
+  }
+  if (!valid) {
+    clear_buffer(buffer);
+  }
+  return zx_boolean(valid);
+}
+
+static ZxValue buffer_close(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                            size_t count) {
+  (void)r;
+  (void)args;
+  (void)count;
+  clear_buffer(zx_userdata_data(self.heap->items[0], &buffer_class));
+  return zx_void();
+}
+
+static ZxValue buffer_finish(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                             size_t count) {
+  (void)args;
+  (void)count;
+  PackBuffer *buffer = zx_userdata_data(self.heap->items[0], &buffer_class);
+  ZxPack *pack = buffer->bytes && zx_grants_pack_matches(buffer->bytes, buffer->used,
+                                                         buffer->size, buffer->sha256)
+                     ? zx_pack_open(buffer->bytes, buffer->used, NULL, 0)
+                     : NULL;
+  ZxPackFile all = {.data = buffer->bytes, .data_length = buffer->used};
+  ZxValue result = pack ? file_bytes(r, &all) : zx_void();
+  zx_pack_close(pack);
+  clear_buffer(buffer);
+  return result;
+}
+
+static ZxValue native_pack_buffer(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                  size_t count) {
+  (void)self;
+  if (count < 2 || args[0].type != ZX_NUMBER || args[0].number <= 0 ||
+      args[0].number > 33554448 || args[0].number != floor(args[0].number)) {
+    return zx_void();
+  }
+  char *sha256 = string_argument(r, args, count, 1);
+  PackBuffer *buffer = sha256 && sha256_hex(sha256) ? calloc(1, sizeof *buffer) : NULL;
+  if (buffer) {
+    buffer->size = (size_t)args[0].number;
+    memcpy(buffer->sha256, sha256, 65);
+    buffer->bytes = malloc(buffer->size);
+    if (!buffer->bytes) {
+      free(buffer);
+      buffer = NULL;
+    }
+  }
+  free(sha256);
+  if (!buffer) {
+    return zx_void();
+  }
+  ZxValue state = zx_userdata(r, &buffer_class, buffer, zx_void());
+  static const char *const names[] = {"append", "finish", "close"};
+  ZxValue methods[] = {zx_native_closure(r, buffer_append, &state, 1),
+                       zx_native_closure(r, buffer_finish, &state, 1),
+                       zx_native_closure(r, buffer_close, &state, 1)};
+  return record(r, names, methods, 3);
 }
 
 void zx_grants_register(ZxRuntime *r, void *host) {
@@ -806,4 +998,6 @@ void zx_grants_register(ZxRuntime *r, void *host) {
   zx_register_native(r, "grants.pricesRequest", native_prices_request);
   zx_register_native(r, "grants.packFiles", native_pack_files);
   zx_register_native(r, "grants.packFile", native_pack_file);
+  zx_register_native(r, "grants.openPack", native_open_pack);
+  zx_register_native(r, "grants.packBuffer", native_pack_buffer);
 }

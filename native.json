@@ -1,4 +1,4 @@
 {
   "register": "zx_grants_register",
-  "sources": ["grants.c"]
+  "sources": ["grants.c", "pack.c"]
 }

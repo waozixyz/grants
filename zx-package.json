@@ -15,10 +15,12 @@
   "hosts": {
     "native": "native.json",
     "include": [
-      "grants.h"
+      "grants.h",
+      "pack.h"
     ]
   },
   "dependencies": {
-    "ziran/mesh-module": "latest"
+    "ziran/mesh-module": "latest",
+    "ziran/http": "latest"
   }
 }

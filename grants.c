@@ -3,6 +3,7 @@
    src/practices/practice_downloads.zi and games/shovey src/island_*.zi). */
 
 #include "grants.h"
+#include "pack.h"
 #include "zx/json.h"
 #include "zx/runtime.h"
 #include "zx/sha256.h"
@@ -701,6 +702,94 @@ static ZxValue native_prices_request(ZxRuntime *r, ZxValue self, const ZxValue *
   return result;
 }
 
+/* --- Packs --------------------------------------------------------------------- */
+
+/* The bytes of a number array, owned by the caller; NULL when an item is
+   not a byte. */
+static unsigned char *byte_array(ZxValue value, size_t *length) {
+  if (value.type != ZX_ARRAY || value.heap->length > ZX_PACK_BYTES_MAX) {
+    return NULL;
+  }
+  const ZxHeap *array = value.heap;
+  unsigned char *bytes = malloc(array->length ? array->length : 1);
+  if (!bytes) {
+    zx_error("grants: out of memory");
+  }
+  for (size_t index = 0; index < array->length; index++) {
+    ZxValue item = array->items[index];
+    if (item.type != ZX_NUMBER || item.number < 0 || item.number > 255 ||
+        item.number != floor(item.number)) {
+      free(bytes);
+      return NULL;
+    }
+    bytes[index] = (unsigned char)item.number;
+  }
+  *length = array->length;
+  return bytes;
+}
+
+/* packFiles(bytes) → {ok: true, files: [{name, size}]} or {ok: false,
+   error}: the files of a pack whose container and identities check. */
+static ZxValue native_pack_files(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                 size_t count) {
+  (void)self;
+  size_t length = 0;
+  unsigned char *bytes = count ? byte_array(args[0], &length) : NULL;
+  char error[256] = "pack is not a byte array";
+  ZxPack *pack = bytes ? zx_pack_open(bytes, length, error, sizeof error) : NULL;
+  if (!pack) {
+    free(bytes);
+    static const char *const names[] = {"ok", "error"};
+    ZxValue values[] = {zx_boolean(0), zx_utf8(r, error)};
+    return record(r, names, values, 2);
+  }
+  ZxValue *files = malloc(sizeof *files * (pack->file_count ? pack->file_count : 1));
+  if (!files) {
+    zx_error("grants: out of memory");
+  }
+  for (size_t index = 0; index < pack->file_count; index++) {
+    static const char *const names[] = {"name", "size"};
+    ZxValue values[] = {zx_utf8_bytes(r, (const char *)pack->files[index].name,
+                                      pack->files[index].name_length),
+                        zx_number((double)pack->files[index].data_length)};
+    files[index] = record(r, names, values, 2);
+  }
+  static const char *const names[] = {"ok", "files"};
+  ZxValue values[] = {zx_boolean(1), zx_array(r, files, pack->file_count)};
+  free(files);
+  zx_pack_close(pack);
+  free(bytes);
+  return record(r, names, values, 2);
+}
+
+/* packFile(bytes, name) → that file's bytes, or undefined. */
+static ZxValue native_pack_file(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                size_t count) {
+  (void)self;
+  size_t length = 0;
+  unsigned char *bytes = count > 1 ? byte_array(args[0], &length) : NULL;
+  char *name = string_argument(r, args, count, 1);
+  ZxPack *pack = bytes && name ? zx_pack_open(bytes, length, NULL, 0) : NULL;
+  const ZxPackFile *file = pack ? zx_pack_find(pack, name) : NULL;
+  ZxValue result = zx_void();
+  if (file) {
+    ZxValue *items =
+        malloc(sizeof *items * (file->data_length ? file->data_length : 1));
+    if (!items) {
+      zx_error("grants: out of memory");
+    }
+    for (size_t index = 0; index < file->data_length; index++) {
+      items[index] = zx_number(file->data[index]);
+    }
+    result = zx_array(r, items, file->data_length);
+    free(items);
+  }
+  zx_pack_close(pack);
+  free(bytes);
+  free(name);
+  return result;
+}
+
 void zx_grants_register(ZxRuntime *r, void *host) {
   (void)host;
   zx_register_native(r, "grants.productValid", native_product_valid);
@@ -715,4 +804,6 @@ void zx_grants_register(ZxRuntime *r, void *host) {
   zx_register_native(r, "grants.unlockRequest", native_unlock_request);
   zx_register_native(r, "grants.unlockOutcome", native_unlock_outcome);
   zx_register_native(r, "grants.pricesRequest", native_prices_request);
+  zx_register_native(r, "grants.packFiles", native_pack_files);
+  zx_register_native(r, "grants.packFile", native_pack_file);
 }

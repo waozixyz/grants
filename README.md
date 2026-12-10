@@ -57,3 +57,22 @@ login or its two-factor step needs attention), `offline` (no answer) or
 `startUnlock(options, action, product, family, transport)` starts one and is
 polled. `pricesRequest(origin)` gives the public price list request,
 `GET /api/v1/unlocks/products`, for `ziran/http`.
+
+## Packs
+
+A pack is the container the released Waozi apps published their packs in
+(revision 30). `pack.c` (`pack.h`) reads only its files, never its program:
+the header, the ordered directory, the 128-byte manifest and the sorted file
+table are checked, and the program, file and content SHA-256 identities must
+match before any file is exposed.
+
+| Function | What it does |
+| --- | --- |
+| `packFiles(bytes)` | The pack's files with their sizes, or the reason it was refused. |
+| `packFile(bytes, name)` | One file's bytes. |
+| `startPackDownload(url, size, sha256)` (`node.ts`) | Downloads a catalog pack with `ziran/http` and keeps it only when it is exactly the catalog's size and SHA-256 and its container checks. |
+
+`tests/pack_check.c` builds packs in memory, checks that every changed byte
+the identities cover is refused, and mutates packs under AddressSanitizer and
+UndefinedBehaviorSanitizer, as its header shows. A single download holds at
+most 16 MiB, the limit of `ziran/http` binary transfers.

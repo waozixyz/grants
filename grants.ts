@@ -66,3 +66,17 @@ export const packMatches: (bytes: number[], size: number, sha256: string) => boo
   native("grants.packMatches");
 export const parseCatalog: (json: string) => CatalogPack[] | undefined =
   native("grants.parseCatalog");
+
+export interface PackFile {
+  name: string;
+  size: number;
+}
+
+/** The files of a pack whose container and identities check. */
+export const packFiles: (
+  bytes: number[]
+) => { ok: true; files: PackFile[] } | { ok: false; error: string } =
+  native("grants.packFiles");
+/** One file of a pack, or undefined. */
+export const packFile: (bytes: number[], name: string) => number[] | undefined =
+  native("grants.packFile");

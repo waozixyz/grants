@@ -109,10 +109,42 @@ static int route_valid(const char *route) {
   return 1;
 }
 
-/* An https origin without path, query, credentials or port tricks:
-   "https://" then a host of [a-z0-9.-]. */
+/* A loopback node for local development, "http://127.0.0.1:<port>" or
+   "http://localhost:<port>". */
+static int loopback_valid(const char *base) {
+  const char *rest = NULL;
+  if (strncmp(base, "http://127.0.0.1", 16) == 0 ||
+      strncmp(base, "http://localhost", 16) == 0) {
+    rest = base + 16;
+  }
+  if (!rest) {
+    return 0;
+  }
+  if (*rest == '\0') {
+    return 1;
+  }
+  if (*rest != ':' || rest[1] == '\0' || strlen(rest + 1) > 5) {
+    return 0;
+  }
+  for (const char *digit = rest + 1; *digit; digit++) {
+    if (*digit < '0' || *digit > '9') {
+      return 0;
+    }
+  }
+  int port = atoi(rest + 1);
+  return port > 0 && port <= 65535;
+}
+
+/* A node origin: "https://" then a host of [a-z0-9.-], without path,
+   query, credentials or port, or a loopback node. */
 static int origin_valid(const char *base) {
-  if (!base || strncmp(base, "https://", 8) != 0) {
+  if (!base) {
+    return 0;
+  }
+  if (loopback_valid(base)) {
+    return 1;
+  }
+  if (strncmp(base, "https://", 8) != 0) {
     return 0;
   }
   const char *host = base + 8;
@@ -584,11 +616,16 @@ static ZxValue native_unlock_outcome(ZxRuntime *r, ZxValue self, const ZxValue *
     ZxValue status = field(r, result, "status");
     double code_number = code.type == ZX_NUMBER ? code.number : 0;
     double status_number = status.type == ZX_NUMBER ? status.number : 0;
-    if (code_number == 2 || code_number == 4 || code_number == 5 || code_number == 7) {
-      return outcome(r, "signin");
-    }
-    if (code_number == 6 && status_number == 0) {
+    ZxValue transport = field(r, result, "transport");
+    int transport_error = transport.type == ZX_STRING && transport.heap->length > 0;
+    /* A challenge or request that got no answer: the device is offline. */
+    if ((code_number == 4 || code_number == 6) && status_number == 0 &&
+        transport_error) {
       return outcome(r, "offline");
+    }
+    /* The account, its signer, its login or its two-factor step. */
+    if (code_number == 2 || code_number == 5 || code_number == 7 || code_number == 8) {
+      return outcome(r, "signin");
     }
     if (action == ACTION_BUY && status_number == 402) {
       return outcome(r, "insufficient");
@@ -609,17 +646,17 @@ static ZxValue native_unlock_outcome(ZxRuntime *r, ZxValue self, const ZxValue *
     }
     ZxValue owned_list = field(r, unlocks, "owned");
     int owned = 0;
-    for (size_t index = 0; index < owned_list.heap->length; index++) {
-      ZxValue item = owned_list.heap->items[index];
-      size_t length, wanted;
-      char *product = zx_to_utf8_bytes(r, item, &length);
-      char *expected =
-          args[1].type == ZX_STRING ? zx_to_utf8_bytes(r, args[1], &wanted) : NULL;
-      owned = owned || (product && expected && length == wanted &&
-                        memcmp(product, expected, length) == 0);
+    size_t wanted = 0;
+    char *expected =
+        args[1].type == ZX_STRING ? zx_to_utf8_bytes(r, args[1], &wanted) : NULL;
+    for (size_t index = 0; expected && index < owned_list.heap->length; index++) {
+      size_t length;
+      char *product = zx_to_utf8_bytes(r, owned_list.heap->items[index], &length);
+      owned = owned ||
+              (product && length == wanted && memcmp(product, expected, length) == 0);
       free(product);
-      free(expected);
     }
+    free(expected);
     static const char *const names[] = {"state", "owned", "prices"};
     ZxValue values[] = {zx_utf8(r, "owned"), zx_boolean(owned),
                         field(r, unlocks, "prices")};

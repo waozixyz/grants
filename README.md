@@ -22,7 +22,7 @@ TypeScript and Lua, `node.ts` makes the node calls, and C code includes
 | `parsePurchase(json, product)` | Whether a purchase answer unlocked that product, `{"product":...,"unlocked":true}`. |
 | `parseGrant(json, family, now)` | A download grant, `{"grant":"<token>","expires_at":<unix>}`, checked for its product family and still valid at `now`. |
 | `parseCatalog(json)` | A pack catalog (schema 1): every pack's practice, language, voice, SHA-256, size and product. One bad row rejects the catalog. |
-| `packUrl(base, route, sha256, grant?)` | A pack's address: `https://<host>/<route>/<sha256>.zx`, then `/<grant>` for a paid pack. |
+| `packUrl(base, route, sha256, grant?)` | A pack's address: `https://<host>/<route>/<sha256>.zx`, then `/<grant>` for a paid pack. A loopback node, `http://127.0.0.1:<port>`, is accepted for local development. |
 | `packMatches(bytes, size, sha256)` | Whether downloaded bytes are exactly the catalog's pack. |
 
 Grant tokens follow each product family's released client:
@@ -51,8 +51,9 @@ as for every other Mesh call:
 | `buy` | `POST /api/v1/unlocks` `{"product"}` | `unlocked`, or `insufficient` for HTTP 402 |
 | `grant` | `POST /api/v1/unlocks/grant` `{"product"}` | `granted` with the grant and its expiry, or `refused` for HTTP 403 |
 
-Every action can also end `pending`, `cancelled`, `signin` (the account or
-its session cannot be used), `offline` (no answer) or `failed`.
+Every action can also end `pending`, `cancelled`, `signin` (the account, its
+login or its two-factor step needs attention), `offline` (no answer) or
+`failed`.
 `startUnlock(options, action, product, family, transport)` starts one and is
 polled. `pricesRequest(origin)` gives the public price list request,
 `GET /api/v1/unlocks/products`, for `ziran/http`.

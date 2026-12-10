@@ -34,10 +34,10 @@ int zx_grants_product_valid(const char *product, size_t length);
 int zx_grants_token_valid(ZxGrantsFamily family, const char *token, size_t length,
                           double expires_at, double now);
 
-/* Writes the pack's address on the node: `base` (an https origin), the
-   package `route`, the pack's lowercase SHA-256 and ".zx", then "/" and
-   the grant when one is given. Returns 0 when any part is invalid or the
-   address does not fit. */
+/* Writes the pack's address on the node: `base` (an https origin, or a loopback
+   http://127.0.0.1:<port> node), the package `route`, the pack's lowercase SHA-256 and
+   ".zx", then "/" and the grant when one is given. Returns 0 when any part is invalid
+   or the address does not fit. */
 int zx_grants_pack_url(char *out, size_t capacity, const char *base, const char *route,
                        const char *sha256, const char *grant);
 

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "ziran/grants",
+  "description": "Paid content on the Waozi node: prices, ownership, download grants and pack checks.",
+  "entries": {
+    "grants": {
+      "source": "grants.ts",
+      "kind": "library"
+    }
+  },
+  "hosts": {
+    "native": "native.json",
+    "include": ["grants.h"]
+  }
+}

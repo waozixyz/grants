@@ -1,0 +1,42 @@
+# Grants
+
+Paid content on the Waozi node. A person buys a product, such as the Tai Chi
+course in Practice or Shovey Island, with Dew. The node keeps the purchase,
+charges its own price and hands out a short-lived grant for downloading the
+product's packs. A device never unlocks a product for itself, and a remembered
+answer never authorizes a download.
+
+The module is written in C (`grants.c`, `grants.h`). `grants.ts` types the
+same functions for TypeScript and Lua, and other C modules include
+`grants.h`.
+
+## What it checks
+
+| Function | What it does |
+| --- | --- |
+| `productValid(product)` | A product name: 1 to 47 of `a-z`, `0-9`, `.`, `_`, `-`. |
+| `requestBody(product)` | The body naming one product, `{"product":"<name>"}`. |
+| `parsePrices(json)` | The node's price list, `{"products":[...]}`. A row counts only with a price above zero, a regular price at least as high and a whole offer end time; other rows are left out. |
+| `parseUnlocks(json)` | The products an account owns, `{"unlocks":[{"product"}],"products":[...]}`, with the prices. |
+| `parsePurchase(json, product)` | Whether a purchase answer unlocked that product, `{"product":...,"unlocked":true}`. |
+| `parseGrant(json, family, now)` | A download grant, `{"grant":"<token>","expires_at":<unix>}`, checked for its product family and still valid at `now`. |
+| `parseCatalog(json)` | A pack catalog (schema 1): every pack's practice, language, voice, SHA-256, size and product. One bad row rejects the catalog. |
+| `packUrl(base, route, sha256, grant?)` | A pack's address: `https://<host>/<route>/<sha256>.zx`, then `/<grant>` for a paid pack. |
+| `packMatches(bytes, size, sha256)` | Whether downloaded bytes are exactly the catalog's pack. |
+
+Grant tokens follow each product family's released client:
+
+- Practice packs (`practiceGrants`): 16 to 510 characters of `0-9`, `A-Z`,
+  `a-z`, `_`, `-` and `.`, used as one path segment.
+- Shovey Island (`islandGrants`): base64url of at least 88 characters with
+  exactly one `.`, expiring at most an hour after `now`.
+
+## Where the rules come from
+
+The answers and checks keep the wire format of the released clients: Breeze's
+Practice unlocks and downloads (`practice_unlocks.zi`,
+`practice_downloads.zi`) and Shovey's Island gate (`island_unlock.zi`,
+`island_package.zi`). The node calls themselves (`GET /api/v1/unlocks`,
+`POST /api/v1/unlocks`, `POST /api/v1/unlocks/grant` and the public
+`GET /api/v1/unlocks/products`) are made with the account's Mesh session and
+are not part of this first version yet.

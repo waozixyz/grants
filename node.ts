@@ -1,11 +1,11 @@
 import { native } from "ziran";
-import { startAccountRequest } from "ziran/mesh-module/account-request";
+import { startAccountRequest } from "ziran/mesh/account-request";
 import type {
   AccountRequest,
   AccountRequestOptions,
   AccountRequestResult
-} from "ziran/mesh-module/account-request";
-import type { Transport } from "ziran/mesh-module/login";
+} from "ziran/mesh/account-request";
+import type { Transport } from "ziran/mesh/login";
 import type { ProductPrice } from "./grants";
 import {
   cancel as cancelTransfer,

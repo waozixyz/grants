@@ -42,7 +42,7 @@ Practice unlocks and downloads (`practice_unlocks.zi`,
 ## Node calls
 
 `node.ts` makes the account's calls with the Mesh account request
-(`ziran/mesh-module`), so the session, sign-in and one re-login on 401 work
+(`ziran/mesh`), so the session, sign-in and one re-login on 401 work
 as for every other Mesh call:
 
 | Action | Request | What comes back |

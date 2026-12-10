@@ -20,7 +20,7 @@
     ]
   },
   "dependencies": {
-    "ziran/mesh-module": "latest",
+    "ziran/mesh": "latest",
     "ziran/http": "latest"
   }
 }

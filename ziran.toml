@@ -1,0 +1,7 @@
+[package]
+name = "Grants"
+entry = "grants.ts"
+
+[dependencies]
+"ziran/http" = "latest"
+"ziran/mesh-module" = "latest"

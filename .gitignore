@@ -1,4 +1,6 @@
 /build/
+/modules/
 /node_modules/
+/ziran.local.toml
 __pycache__/
 *.pyc

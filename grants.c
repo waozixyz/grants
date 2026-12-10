@@ -494,6 +494,176 @@ static ZxValue native_parse_catalog(ZxRuntime *r, ZxValue self, const ZxValue *a
   return result;
 }
 
+/* --- Node calls ------------------------------------------------------------------ */
+
+/* The account calls of the released unlock client. */
+typedef enum { ACTION_READ, ACTION_BUY, ACTION_GRANT, ACTION_UNKNOWN } Action;
+
+static Action action_of(ZxRuntime *r, ZxValue value) {
+  size_t length;
+  char *text = value.type == ZX_STRING ? zx_to_utf8_bytes(r, value, &length) : NULL;
+  Action action = ACTION_UNKNOWN;
+  if (text && strcmp(text, "read") == 0) {
+    action = ACTION_READ;
+  } else if (text && strcmp(text, "buy") == 0) {
+    action = ACTION_BUY;
+  } else if (text && strcmp(text, "grant") == 0) {
+    action = ACTION_GRANT;
+  }
+  free(text);
+  return action;
+}
+
+/* unlockRequest(action, product) → the Mesh account request: "read" is
+   GET /api/v1/unlocks (its answer carries the price list, so up to 4096
+   bytes), "buy" POST /api/v1/unlocks and "grant" POST
+   /api/v1/unlocks/grant, both with {"product":...}. */
+static ZxValue native_unlock_request(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                     size_t count) {
+  if (count < 2) {
+    return zx_void();
+  }
+  Action action = action_of(r, args[0]);
+  ZxValue body = native_request_body(r, self, args + 1, 1);
+  if (action == ACTION_UNKNOWN || body.type != ZX_STRING) {
+    return zx_void();
+  }
+  static const char *const names[] = {"method", "path", "body", "maxBytes"};
+  if (action == ACTION_READ) {
+    ZxValue values[] = {zx_utf8(r, "GET"), zx_utf8(r, "/api/v1/unlocks"),
+                        zx_utf8(r, ""), zx_number(4096)};
+    return record(r, names, values, 4);
+  }
+  ZxValue values[] = {
+      zx_utf8(r, "POST"),
+      zx_utf8(r, action == ACTION_BUY ? "/api/v1/unlocks" : "/api/v1/unlocks/grant"),
+      body, zx_number(1023)};
+  return record(r, names, values, 4);
+}
+
+static ZxValue outcome(ZxRuntime *r, const char *state) {
+  static const char *const names[] = {"state"};
+  ZxValue values[] = {zx_utf8(r, state)};
+  return record(r, names, values, 1);
+}
+
+static int text_is(ZxRuntime *r, ZxValue value, const char *expected) {
+  size_t length;
+  char *text = value.type == ZX_STRING ? zx_to_utf8_bytes(r, value, &length) : NULL;
+  int same = text && strcmp(text, expected) == 0;
+  free(text);
+  return same;
+}
+
+/* unlockOutcome(action, product, result, family, now) maps a Mesh account
+   request result to what the released client did with it:
+   pending; signin when the account or its session cannot be used;
+   offline for a transport failure; insufficient for 402 on a purchase;
+   refused for 403 on a grant (the account does not own the product);
+   failed for any other answer; otherwise owned {owned, prices},
+   unlocked, or granted {grant, expiresAt}. */
+static ZxValue native_unlock_outcome(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                     size_t count) {
+  if (count < 5) {
+    return outcome(r, "failed");
+  }
+  Action action = action_of(r, args[0]);
+  ZxValue result = args[2];
+  ZxValue state = field(r, result, "state");
+  if (action == ACTION_UNKNOWN || state.type != ZX_STRING) {
+    return outcome(r, "failed");
+  }
+  if (text_is(r, state, "pending")) {
+    return outcome(r, "pending");
+  }
+  if (text_is(r, state, "cancelled")) {
+    return outcome(r, "cancelled");
+  }
+  if (text_is(r, state, "error")) {
+    ZxValue code = field(r, result, "code");
+    ZxValue status = field(r, result, "status");
+    double code_number = code.type == ZX_NUMBER ? code.number : 0;
+    double status_number = status.type == ZX_NUMBER ? status.number : 0;
+    if (code_number == 2 || code_number == 4 || code_number == 5 || code_number == 7) {
+      return outcome(r, "signin");
+    }
+    if (code_number == 6 && status_number == 0) {
+      return outcome(r, "offline");
+    }
+    if (action == ACTION_BUY && status_number == 402) {
+      return outcome(r, "insufficient");
+    }
+    if (action == ACTION_GRANT && status_number == 403) {
+      return outcome(r, "refused");
+    }
+    return outcome(r, "failed");
+  }
+  ZxValue body = field(r, result, "body");
+  if (!text_is(r, state, "ready") || body.type != ZX_STRING) {
+    return outcome(r, "failed");
+  }
+  if (action == ACTION_READ) {
+    ZxValue unlocks = native_parse_unlocks(r, self, &body, 1);
+    if (unlocks.type != ZX_OBJECT) {
+      return outcome(r, "failed");
+    }
+    ZxValue owned_list = field(r, unlocks, "owned");
+    int owned = 0;
+    for (size_t index = 0; index < owned_list.heap->length; index++) {
+      ZxValue item = owned_list.heap->items[index];
+      size_t length, wanted;
+      char *product = zx_to_utf8_bytes(r, item, &length);
+      char *expected =
+          args[1].type == ZX_STRING ? zx_to_utf8_bytes(r, args[1], &wanted) : NULL;
+      owned = owned || (product && expected && length == wanted &&
+                        memcmp(product, expected, length) == 0);
+      free(product);
+      free(expected);
+    }
+    static const char *const names[] = {"state", "owned", "prices"};
+    ZxValue values[] = {zx_utf8(r, "owned"), zx_boolean(owned),
+                        field(r, unlocks, "prices")};
+    return record(r, names, values, 3);
+  }
+  if (action == ACTION_BUY) {
+    ZxValue purchase_args[] = {body, args[1]};
+    ZxValue unlocked = native_parse_purchase(r, self, purchase_args, 2);
+    return outcome(r, unlocked.number != 0 ? "unlocked" : "failed");
+  }
+  ZxValue grant_args[] = {body, args[3], args[4]};
+  ZxValue grant = native_parse_grant(r, self, grant_args, 3);
+  if (grant.type != ZX_OBJECT) {
+    return outcome(r, "failed");
+  }
+  static const char *const names[] = {"state", "grant", "expiresAt"};
+  ZxValue values[] = {zx_utf8(r, "granted"), field(r, grant, "grant"),
+                      field(r, grant, "expiresAt")};
+  return record(r, names, values, 3);
+}
+
+/* pricesRequest(origin) → the public price list request for ziran/http:
+   GET <origin>/api/v1/unlocks/products, as the released client asked it. */
+static ZxValue native_prices_request(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                     size_t count) {
+  (void)self;
+  char *origin = string_argument(r, args, count, 0);
+  ZxValue result = zx_void();
+  if (origin && origin_valid(origin) && strlen(origin) < 300) {
+    char url[400];
+    snprintf(url, sizeof url, "%s/api/v1/unlocks/products", origin);
+    static const char *const header_names[] = {"name", "value"};
+    ZxValue header_values[] = {zx_utf8(r, "Accept"), zx_utf8(r, "application/json")};
+    ZxValue header = record(r, header_names, header_values, 2);
+    static const char *const names[] = {"method", "url",     "headers",
+                                        "body",   "timeout", "maxBytes"};
+    ZxValue values[] = {zx_utf8(r, "GET"), zx_utf8(r, url),  zx_array(r, &header, 1),
+                        zx_utf8(r, ""),    zx_number(15000), zx_number(2048)};
+    result = record(r, names, values, 6);
+  }
+  free(origin);
+  return result;
+}
+
 void zx_grants_register(ZxRuntime *r, void *host) {
   (void)host;
   zx_register_native(r, "grants.productValid", native_product_valid);
@@ -505,4 +675,7 @@ void zx_grants_register(ZxRuntime *r, void *host) {
   zx_register_native(r, "grants.packUrl", native_pack_url);
   zx_register_native(r, "grants.packMatches", native_pack_matches);
   zx_register_native(r, "grants.parseCatalog", native_parse_catalog);
+  zx_register_native(r, "grants.unlockRequest", native_unlock_request);
+  zx_register_native(r, "grants.unlockOutcome", native_unlock_outcome);
+  zx_register_native(r, "grants.pricesRequest", native_prices_request);
 }

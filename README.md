@@ -36,7 +36,22 @@ Grant tokens follow each product family's released client:
 The answers and checks keep the wire format of the released clients: Breeze's
 Practice unlocks and downloads (`practice_unlocks.zi`,
 `practice_downloads.zi`) and Shovey's Island gate (`island_unlock.zi`,
-`island_package.zi`). The node calls themselves (`GET /api/v1/unlocks`,
-`POST /api/v1/unlocks`, `POST /api/v1/unlocks/grant` and the public
-`GET /api/v1/unlocks/products`) are made with the account's Mesh session and
-are not part of this first version yet.
+`island_package.zi`).
+
+## Node calls
+
+`node.ts` makes the account's calls with the Mesh account request
+(`ziran/mesh-module`), so the session, sign-in and one re-login on 401 work
+as for every other Mesh call:
+
+| Action | Request | What comes back |
+| --- | --- | --- |
+| `read` | `GET /api/v1/unlocks` | `owned` (whether the account owns the product) with the prices |
+| `buy` | `POST /api/v1/unlocks` `{"product"}` | `unlocked`, or `insufficient` for HTTP 402 |
+| `grant` | `POST /api/v1/unlocks/grant` `{"product"}` | `granted` with the grant and its expiry, or `refused` for HTTP 403 |
+
+Every action can also end `pending`, `cancelled`, `signin` (the account or
+its session cannot be used), `offline` (no answer) or `failed`.
+`startUnlock(options, action, product, family, transport)` starts one and is
+polled. `pricesRequest(origin)` gives the public price list request,
+`GET /api/v1/unlocks/products`, for `ziran/http`.

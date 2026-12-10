@@ -6,10 +6,19 @@
     "grants": {
       "source": "grants.ts",
       "kind": "library"
+    },
+    "node": {
+      "source": "node.ts",
+      "kind": "library"
     }
   },
   "hosts": {
     "native": "native.json",
-    "include": ["grants.h"]
+    "include": [
+      "grants.h"
+    ]
+  },
+  "dependencies": {
+    "ziran/mesh-module": "latest"
   }
 }

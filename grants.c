@@ -861,7 +861,28 @@ static ZxValue native_open_pack(ZxRuntime *r, ZxValue self, const ZxValue *args,
     return zx_void();
   }
   size_t length = 0;
-  unsigned char *bytes = byte_array(args[0], &length);
+  unsigned char *bytes = NULL;
+  if (args[0].type == ZX_OBJECT) {
+    /* Keep the same ownership as downloaded archives without expanding a
+       binary resource to one VM value per byte. */
+    ZxValue index = zx_get(r, args[0], zx_utf8(r, "__ziranResource"));
+    if (index.type != ZX_NUMBER || index.number < 0 ||
+        index.number >= r->program.resource_count ||
+        index.number != floor(index.number)) {
+      return zx_void();
+    }
+    const ZxResource *resource = &r->program.resources[(uint32_t)index.number];
+    if (resource->length != (size_t)args[1].number) {
+      return zx_void();
+    }
+    length = resource->length;
+    bytes = malloc(length);
+    if (bytes) {
+      memcpy(bytes, resource->bytes, length);
+    }
+  } else {
+    bytes = byte_array(args[0], &length);
+  }
   char *sha256 = string_argument(r, args, count, 2);
   ZxPack *pack =
       bytes && sha256 &&

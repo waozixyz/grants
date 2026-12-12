@@ -1,3 +1,4 @@
+import type { Resource } from "ziran";
 import { native } from "ziran";
 
 // Paid content on the Waozi node: product names, the node's prices, owned
@@ -93,7 +94,7 @@ export interface PackArchive {
 /** Authenticate and open a catalog pack once for repeated file reads.
     Its owned copy is released by close(), or when the handle is collected. */
 export const openPack: (
-  bytes: number[],
+  bytes: number[] | Resource,
   size: number,
   sha256: string
 ) => PackArchive | undefined = native("grants.openPack");

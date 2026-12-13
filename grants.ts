@@ -104,6 +104,9 @@ export interface PackBuffer {
   append: (bytes: number[]) => boolean;
   /** Verify size, catalog SHA-256 and container; consume the buffer. */
   finish: () => number[] | undefined;
+  /** The same checks as finish(), then the opened archive. The pack stays in
+      the buffer's storage, so use this for anything larger than a few MiB. */
+  archive: () => PackArchive | undefined;
   close: () => void;
 }
 

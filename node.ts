@@ -6,7 +6,7 @@ import type {
   AccountRequestResult
 } from "ziran/mesh/account-request";
 import type { Transport } from "ziran/mesh/login";
-import type { ProductPrice } from "./grants";
+import type { PackArchive, ProductPrice } from "./grants";
 import { packBuffer } from "./grants";
 import {
   cancel as cancelTransfer,
@@ -81,17 +81,20 @@ export function startUnlock(
 
 export type PackDownload =
   | { state: "pending" }
-  | { state: "done"; bytes: number[] }
+  | { state: "done"; archive: PackArchive }
   | { state: "failed"; reason: string };
 
 export interface PackDownloadOperation {
   poll: () => PackDownload;
+  /** Bytes received so far, for progress against the catalog size. */
+  received: () => number;
   cancel: () => void;
 }
 
 /** Downloads one catalog pack from its address (see packUrl): the bytes
     count only when they are exactly the catalog's size and SHA-256 and
-    the container and its identities check. */
+    the container and its identities check. The result is the opened
+    archive; close it when its files and parts have been read. */
 export function startPackDownload(
   url: string,
   size: number,
@@ -114,10 +117,11 @@ export function startPackDownload(
     }
   }
   let reading = false;
+  let received = 0;
   function finish(): PackDownload {
-    const bytes = buffer?.finish();
-    return bytes !== undefined
-      ? { state: "done", bytes }
+    const archive = buffer?.archive();
+    return archive !== undefined
+      ? { state: "done", archive }
       : { state: "failed", reason: "pack does not match or open" };
   }
   return {
@@ -146,6 +150,7 @@ export function startPackDownload(
           buffer?.close();
           return result;
         }
+        received += step.bytes.length;
         if (step.last) {
           result = finish();
         }
@@ -158,6 +163,7 @@ export function startPackDownload(
       buffer?.close();
       return result;
     },
+    received: () => received,
     cancel: () => {
       if (result.state === "pending" && id >= 0) {
         cancelTransfer(id);

@@ -71,8 +71,8 @@ match before any file is exposed.
 | `packFiles(bytes)` | The pack's files with their sizes, or the reason it was refused. |
 | `packFile(bytes, name)` | One file's bytes. |
 | `openPack(bytes, size, sha256)` | Authenticates the catalog identity and container once; returns an owned archive with `file(name)`, `part(offset, length)` and `close()`. Repeated reads copy only the requested file or byte window (at most 1 MiB). Closed archives return no files; closing twice is safe. Collection also releases the archive. |
-| `packBuffer(size, sha256)` | Assembles an HTTP-sized pack in C with `append(bytes)`. `finish()` consumes the buffer and returns bytes only after checking the catalog identity and complete container; `close()` releases an unfinished transfer. |
-| `startPackDownload(url, size, sha256)` (`node.ts`) | Downloads a catalog pack with `ziran/http` and keeps it only when it is exactly the catalog's size and SHA-256 and its container checks. |
+| `packBuffer(size, sha256)` | Assembles an HTTP-sized pack in C with `append(bytes)`. `finish()` consumes the buffer and returns bytes only after checking the catalog identity and complete container. `archive()` makes the same checks and returns the opened pack in the buffer's own storage; use it for large packs, which would otherwise become one VM value per byte. `close()` releases an unfinished transfer. |
+| `startPackDownload(url, size, sha256)` (`node.ts`) | Downloads a catalog pack with `ziran/http` and keeps it only when it is exactly the catalog's size and SHA-256 and its container checks. The result is the opened archive; `received()` reports the bytes so far. |
 
 `tests/pack_check.c` builds packs in memory, checks that every changed byte
 the identities cover is refused, and mutates packs under AddressSanitizer and

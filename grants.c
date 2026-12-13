@@ -853,6 +853,27 @@ static ZxValue opened_part(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return file_bytes(r, &window);
 }
 
+/* The handle of an authenticated pack. It takes ownership of BYTES, which
+   PACK points into; without a pack the bytes are released. */
+static ZxValue opened_pack(ZxRuntime *r, unsigned char *bytes, size_t length,
+                           ZxPack *pack) {
+  OpenPack *opened = pack ? calloc(1, sizeof *opened) : NULL;
+  if (!opened) {
+    zx_pack_close(pack);
+    free(bytes);
+    return zx_void();
+  }
+  opened->bytes = bytes;
+  opened->pack = pack;
+  opened->length = length;
+  ZxValue state = zx_userdata(r, &open_pack_class, opened, zx_void());
+  static const char *const names[] = {"file", "part", "close"};
+  ZxValue methods[] = {zx_native_closure(r, opened_file, &state, 1),
+                       zx_native_closure(r, opened_part, &state, 1),
+                       zx_native_closure(r, opened_close, &state, 1)};
+  return record(r, names, methods, 3);
+}
+
 static ZxValue native_open_pack(ZxRuntime *r, ZxValue self, const ZxValue *args,
                                 size_t count) {
   (void)self;
@@ -890,21 +911,7 @@ static ZxValue native_open_pack(ZxRuntime *r, ZxValue self, const ZxValue *args,
           ? zx_pack_open(bytes, length, NULL, 0)
           : NULL;
   free(sha256);
-  OpenPack *opened = pack ? calloc(1, sizeof *opened) : NULL;
-  if (!opened) {
-    zx_pack_close(pack);
-    free(bytes);
-    return zx_void();
-  }
-  opened->bytes = bytes;
-  opened->pack = pack;
-  opened->length = length;
-  ZxValue state = zx_userdata(r, &open_pack_class, opened, zx_void());
-  static const char *const names[] = {"file", "part", "close"};
-  ZxValue methods[] = {zx_native_closure(r, opened_file, &state, 1),
-                       zx_native_closure(r, opened_part, &state, 1),
-                       zx_native_closure(r, opened_close, &state, 1)};
-  return record(r, names, methods, 3);
+  return opened_pack(r, bytes, length, pack);
 }
 
 typedef struct {
@@ -973,6 +980,27 @@ static ZxValue buffer_finish(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return result;
 }
 
+/* Checks the assembled bytes like finish(), then opens them in place. The
+   archive keeps the buffer's storage, so a large pack is never copied into
+   one VM value per byte. */
+static ZxValue buffer_archive(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                              size_t count) {
+  (void)args;
+  (void)count;
+  PackBuffer *buffer = zx_userdata_data(self.heap->items[0], &buffer_class);
+  ZxPack *pack = buffer->bytes && zx_grants_pack_matches(buffer->bytes, buffer->used,
+                                                         buffer->size, buffer->sha256)
+                     ? zx_pack_open(buffer->bytes, buffer->used, NULL, 0)
+                     : NULL;
+  if (!pack) {
+    clear_buffer(buffer);
+    return zx_void();
+  }
+  unsigned char *bytes = buffer->bytes;
+  buffer->bytes = NULL;
+  return opened_pack(r, bytes, buffer->used, pack);
+}
+
 static ZxValue native_pack_buffer(ZxRuntime *r, ZxValue self, const ZxValue *args,
                                   size_t count) {
   (void)self;
@@ -996,11 +1024,12 @@ static ZxValue native_pack_buffer(ZxRuntime *r, ZxValue self, const ZxValue *arg
     return zx_void();
   }
   ZxValue state = zx_userdata(r, &buffer_class, buffer, zx_void());
-  static const char *const names[] = {"append", "finish", "close"};
+  static const char *const names[] = {"append", "finish", "archive", "close"};
   ZxValue methods[] = {zx_native_closure(r, buffer_append, &state, 1),
                        zx_native_closure(r, buffer_finish, &state, 1),
+                       zx_native_closure(r, buffer_archive, &state, 1),
                        zx_native_closure(r, buffer_close, &state, 1)};
-  return record(r, names, methods, 3);
+  return record(r, names, methods, 4);
 }
 
 void zx_grants_register(ZxRuntime *r, void *host) {

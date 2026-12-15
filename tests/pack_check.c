@@ -1,7 +1,7 @@
 /* Builds revision-30 packs in memory, checks the reader on them and on
    broken copies, then fuzzes it. Run under the sanitizers:
    cc -std=c99 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
-     -I.. -I../../../../src ../pack.c pack_check.c -o pack_check && ./pack_check 200000
+     -I.. -I../../../ziran/src ../pack.c pack_check.c -o pack_check && ./pack_check 200000
  */
 
 #include "../pack.h"

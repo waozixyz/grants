@@ -1,80 +1,17 @@
 # Grants
 
-Prices, ownership, download grants and pack checks for Waozi apps. A person
-buys a product, such as the Tai Chi course in Practice or Shovey Island, with
-Dew. The Waozi node keeps the purchase, charges its own price and hands out a
-short-lived grant for downloading the product's packs. A device never
-unlocks a product for itself, and a remembered answer never authorizes a
-download.
+**Paid content, from purchase to practice.**
 
-The checks are C (`grants.c`, `grants.h`). `grants.ts` types them for
-TypeScript and Lua, `node.ts` makes the node calls, and C code includes
-`grants.h`.
+Grants connects Waozi apps to product prices, purchases with Dew and authorized
+content downloads. It is a shared library for app developers.
 
-## What it checks
+- **Keep ownership with the account.** Read owned products and buy content through the Waozi node.
+- **Authorize each download.** Request a short-lived grant for paid packs.
+- **Check what arrives.** Verify pack size, SHA-256 and container contents before exposing files to the app.
 
-| Function | What it does |
-| --- | --- |
-| `productValid(product)` | A product name: 1 to 47 of `a-z`, `0-9`, `.`, `_`, `-`. |
-| `requestBody(product)` | The body naming one product, `{"product":"<name>"}`. |
-| `parsePrices(json)` | The node's price list, `{"products":[...]}`. A row counts only with a price above zero, a regular price at least as high and a whole offer end time; other rows are left out. |
-| `parseUnlocks(json)` | The products an account owns, `{"unlocks":[{"product"}],"products":[...]}`, with the prices. |
-| `parsePurchase(json, product)` | Whether a purchase answer unlocked that product, `{"product":...,"unlocked":true}`. |
-| `parseGrant(json, family, now)` | A download grant, `{"grant":"<token>","expires_at":<unix>}`, checked for its product family and still valid at `now`. |
-| `parseCatalog(json)` | A pack catalog (schema 1): every pack's practice, language, voice, SHA-256, size and product. One bad row rejects the catalog. |
-| `packUrl(base, route, sha256, grant?)` | A pack's address: `https://<host>/<route>/<sha256>.zx`, then `/<grant>` for a paid pack. A loopback node, `http://127.0.0.1:<port>`, is accepted for local development. |
-| `packMatches(bytes, size, sha256)` | Whether downloaded bytes are exactly the catalog's pack. |
+Shared C checks serve TypeScript, Lua and C callers. The node records purchases
+and issues download grants.
 
-Grant tokens follow each product family's released client:
-
-- Practice packs (`practiceGrants`): 16 to 510 characters of `0-9`, `A-Z`,
-  `a-z`, `_`, `-` and `.`, used as one path segment.
-- Shovey Island (`islandGrants`): base64url of at least 88 characters with
-  exactly one `.`, expiring at most an hour after `now`.
-
-## Where the rules come from
-
-The answers and checks keep the wire format of the released clients: Breeze's
-Practice unlocks and downloads (`practice_unlocks.zi`,
-`practice_downloads.zi`) and Shovey's Island gate (`island_unlock.zi`,
-`island_package.zi`).
-
-## Node calls
-
-`node.ts` makes the account's calls with the Mesh account request
-(`ziran/mesh`), so the session, sign-in and one re-login on 401 work
-as for every other Mesh call:
-
-| Action | Request | What comes back |
-| --- | --- | --- |
-| `read` | `GET /api/v1/unlocks` | `owned` (whether the account owns the product) with the prices |
-| `buy` | `POST /api/v1/unlocks` `{"product"}` | `unlocked`, or `insufficient` for HTTP 402 |
-| `grant` | `POST /api/v1/unlocks/grant` `{"product"}` | `granted` with the grant and its expiry, or `refused` for HTTP 403 |
-
-Every action can also end `pending`, `cancelled`, `signin` (the account, its
-login or its two-factor step needs attention), `offline` (no answer) or
-`failed`.
-`startUnlock(options, action, product, family, transport)` starts one and is
-polled. `pricesRequest(origin)` gives the public price list request,
-`GET /api/v1/unlocks/products`, for `ziran/http`.
-
-## Packs
-
-A pack is the container the released Waozi apps published their packs in
-(revision 30). `pack.c` (`pack.h`) reads only its files, never its program:
-the header, the ordered directory, the 128-byte manifest and the sorted file
-table are checked, and the program, file and content SHA-256 identities must
-match before any file is exposed.
-
-| Function | What it does |
-| --- | --- |
-| `packFiles(bytes)` | The pack's files with their sizes, or the reason it was refused. |
-| `packFile(bytes, name)` | One file's bytes. |
-| `openPack(bytes, size, sha256)` | Authenticates the catalog identity and container once; returns an owned archive with `file(name)`, `part(offset, length)` and `close()`. Repeated reads copy only the requested file or byte window (at most 1 MiB). Closed archives return no files; closing twice is safe. Collection also releases the archive. |
-| `packBuffer(size, sha256)` | Assembles an HTTP-sized pack in C with `append(bytes)`. `finish()` consumes the buffer and returns bytes only after checking the catalog identity and complete container. `archive()` makes the same checks and returns the opened pack in the buffer's own storage; use it for large packs, which would otherwise become one VM value per byte. `close()` releases an unfinished transfer. |
-| `startPackDownload(url, size, sha256)` (`node.ts`) | Downloads a catalog pack with `ziran/http` and keeps it only when it is exactly the catalog's size and SHA-256 and its container checks. The result is the opened archive; `received()` reports the bytes so far. |
-
-`tests/pack_check.c` builds packs in memory, checks that every changed byte
-the identities cover is refused, and mutates packs under AddressSanitizer and
-UndefinedBehaviorSanitizer, as its header shows. A single download holds at
-most 32 MiB plus 16 bytes, the limit of `ziran/http` binary transfers.
+[API and integration](docs/technical.md#what-it-checks)
+· [Node calls](docs/technical.md#node-calls)
+· [Pack format and checks](docs/technical.md#packs)

@@ -1,4 +1,5 @@
 {
   "register": "zx_grants_register",
+  "dependencies": ["json"],
   "sources": ["grants.c", "pack.c"]
 }

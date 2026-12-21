@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read node answers with the `ziran/json` host codec now that the runtime JSON parser is gone, and pin Mesh, HTTP and JSON exactly.
 - Give Lua callers the shared checks: Shovey Island's status, grant and ZX01 image checks, with downloaded bytes passed as Lua byte strings.
 - Carry the issuing node's origin with every grant, so paid packs download from the node that can open them.
 - Add the contract's caching rules: price and ownership refresh intervals, grant reuse while more than 60 seconds remain, Practice's offline ownership cache, and the 100 Dew price shown before the node answers.

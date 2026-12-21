@@ -4,4 +4,5 @@ entry = "grants.ts"
 
 [dependencies]
 "ziran/http" = "latest"
+"ziran/json" = "latest"
 "ziran/mesh" = "latest"

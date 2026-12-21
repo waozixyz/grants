@@ -4,7 +4,7 @@
 
 #include "grants.h"
 #include "pack.h"
-#include "zx/json.h"
+#include "host.h" /* ziran/json, a native dependency in native.json */
 #include "zx/runtime.h"
 #include "zx/sha256.h"
 
@@ -275,13 +275,9 @@ static ZxValue parse_whole(ZxRuntime *r, const ZxValue *args, size_t count) {
   if (count < 1 || args[0].type != ZX_STRING || args[0].heap->length > 65536) {
     return zx_void();
   }
-  /* The safe parse answers {ok, value, error} instead of raising. */
-  ZxValue parsed = zx_json_parse(r, args[0], 1);
-  ZxValue ok = field(r, parsed, "ok");
-  if (ok.type != ZX_BOOLEAN || ok.number == 0) {
-    return zx_void();
-  }
-  return field(r, parsed, "value");
+  /* The json module's raw reader reports a malformed answer instead of raising. */
+  ZiranJsonHostResult parsed = ziran_json_host_read(r, args[0]);
+  return parsed.error ? zx_void() : parsed.value;
 }
 
 static ZxValue record(ZxRuntime *r, const char *const *names, const ZxValue *values,

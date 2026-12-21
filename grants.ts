@@ -10,6 +10,11 @@ import { native } from "ziran";
 export const practiceGrants = 0;
 export const islandGrants = 1;
 
+/** Read the public price list at most this often, in seconds. */
+export const pricesRefreshSeconds = 600;
+/** Read the owned products once per connected account, then at most this often. */
+export const ownedRefreshSeconds = 60;
+
 export interface ProductPrice {
   product: string;
   /** Dew in integer millionths the node charges now. */
@@ -63,10 +68,72 @@ export const packUrl: (
   sha256: string,
   grant?: string
 ) => string | undefined = native("grants.packUrl");
-export const packMatches: (bytes: number[], size: number, sha256: string) => boolean =
-  native("grants.packMatches");
+/** Whether bytes (a byte array, or a Lua byte string) are exactly the
+    catalog's pack. */
+export const packMatches: (
+  bytes: number[] | string,
+  size: number,
+  sha256: string
+) => boolean = native("grants.packMatches");
 export const parseCatalog: (json: string) => CatalogPack[] | undefined =
   native("grants.parseCatalog");
+
+/** An account id: 64 lowercase hex characters. */
+export const ownerValid: (owner: string) => boolean = native("grants.ownerValid");
+
+/** Whether a grant may be used again at `now` instead of asking the node:
+    it still has more than 60 seconds left. */
+export const grantReusable: (expiresAt: number, now: number) => boolean =
+  native("grants.grantReusable");
+
+export interface ShownPrice {
+  /** What the purchase charges. */
+  units: number;
+  /** The regular price during an offer; equal to units otherwise. */
+  regularUnits: number;
+}
+
+/** What to show for a product: 100 Dew until the node answers, and the
+    regular price beside the offer while `trialUntil` is after `now` and the
+    regular price is higher. */
+export const shownPrice: (price: ProductPrice | undefined, now: number) => ShownPrice =
+  native("grants.shownPrice");
+
+/** Practice's offline ownership cache for an account,
+    {"account_id","taichi"}; undefined for an invalid account id. */
+export const ownershipRecord: (accountId: string, owned: boolean) => string | undefined =
+  native("grants.ownershipRecord");
+/** The cached ownership of `accountId`, or undefined. It only shows state
+    while offline and never authorizes a download. */
+export const parseOwnership: (text: string, accountId: string) => boolean | undefined =
+  native("grants.parseOwnership");
+
+export interface IslandStatus {
+  /** "" unless the answer names a valid owner outside "signin"/"unowned". */
+  owner: string;
+  status: string;
+  islandOwned: boolean;
+  connected: boolean;
+}
+
+/** Entity's Dew service status answer for Shovey Island. */
+export const islandStatus: (json: string) => IslandStatus | undefined =
+  native("grants.islandStatus");
+export interface IslandGrant extends Grant {
+  /** The node that issued the grant; only it opens the package. */
+  origin: string;
+}
+
+/** A usable Island grant for `owner` at `now`, or undefined. */
+export const islandGrant: (
+  json: string,
+  owner: string,
+  now: number
+) => IslandGrant | undefined = native("grants.islandGrant");
+/** Whether bytes (a byte array, or a Lua byte string) are exactly the pinned
+    ZX01 image of `size` bytes and SHA-256 `sha256`. */
+export const imageMatches: (bytes: number[] | string, size: number, sha256: string) => boolean =
+  native("grants.imageMatches");
 
 export interface PackFile {
   name: string;

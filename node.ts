@@ -26,7 +26,7 @@ export type UnlockOutcome =
   | { state: "pending" | "cancelled" | "signin" | "offline" | "failed" }
   | { state: "insufficient" | "refused" | "unlocked" }
   | { state: "owned"; owned: boolean; prices: ProductPrice[] }
-  | { state: "granted"; grant: string; expiresAt: number };
+  | { state: "granted"; grant: string; expiresAt: number; origin: string };
 
 export interface UnlockOperation {
   poll: () => UnlockOutcome;
@@ -72,10 +72,14 @@ export function startUnlock(
     return undefined;
   }
   const operation = startAccountRequest(options, request, transport);
+  // A grant only opens packs on the node that issued it.
+  function settle(result: AccountRequestResult): UnlockOutcome {
+    const outcome = unlockOutcome(action, product, result, family, options.now());
+    return outcome.state === "granted" ? { ...outcome, origin: options.origin } : outcome;
+  }
   return {
-    poll: () => unlockOutcome(action, product, operation.poll(), family, options.now()),
-    cancel: () =>
-      unlockOutcome(action, product, operation.cancel(), family, options.now())
+    poll: () => settle(operation.poll()),
+    cancel: () => settle(operation.cancel())
   };
 }
 

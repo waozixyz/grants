@@ -9,12 +9,12 @@
 #include "zx/sha256.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Island grants last at most an hour. */
-enum { ISLAND_TOKEN_MIN = 88, ISLAND_LIFETIME = 3600, PRACTICE_TOKEN_MIN = 16 };
+enum { ISLAND_TOKEN_MIN = 88, PRACTICE_TOKEN_MIN = 16 };
 
 /* The largest Dew amount in integer millionths an answer may carry. */
 static const double units_max = 1e15;
@@ -40,6 +40,33 @@ int zx_grants_product_valid(const char *product, size_t length) {
   return 1;
 }
 
+int zx_grants_owner_valid(const char *owner, size_t length) {
+  if (!owner || length != 64) {
+    return 0;
+  }
+  for (size_t at = 0; at < length; at++) {
+    if (!((owner[at] >= '0' && owner[at] <= '9') || (owner[at] >= 'a' && owner[at] <= 'f'))) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static int whole(double value) {
+  return isfinite(value) && value == floor(value) && fabs(value) <= units_max;
+}
+
+int zx_grants_price_valid(double price_units, double regular_price_units,
+                          double trial_until) {
+  return whole(price_units) && whole(regular_price_units) && whole(trial_until) &&
+         price_units > 0 && regular_price_units >= price_units;
+}
+
+int zx_grants_grant_reusable(double expires_at, double now) {
+  return isfinite(expires_at) && isfinite(now) &&
+         expires_at > now + ZX_GRANTS_REUSE_MARGIN;
+}
+
 int zx_grants_token_valid(ZxGrantsFamily family, const char *token, size_t length,
                           double expires_at, double now) {
   if (!token || !(expires_at > now) || expires_at != floor(expires_at)) {
@@ -58,7 +85,7 @@ int zx_grants_token_valid(ZxGrantsFamily family, const char *token, size_t lengt
     return 1;
   }
   if (family != ZX_GRANTS_ISLAND || length < ISLAND_TOKEN_MIN ||
-      length > ZX_GRANTS_TOKEN_MAX || expires_at > now + ISLAND_LIFETIME) {
+      length > ZX_GRANTS_TOKEN_MAX || expires_at > now + ZX_GRANTS_ISLAND_LIFETIME) {
     return 0;
   }
   int dots = 0;
@@ -194,6 +221,21 @@ int zx_grants_pack_matches(const unsigned char *bytes, size_t length, size_t siz
   return memcmp(digest, sha256, 64) == 0;
 }
 
+static uint32_t word_at(const unsigned char *bytes) {
+  return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 |
+         (uint32_t)bytes[3] << 24;
+}
+
+int zx_grants_image_matches(const unsigned char *bytes, size_t length, size_t size,
+                            const char *sha256) {
+  if (!bytes || length < 16 || memcmp(bytes, "ZX01", 4) != 0) {
+    return 0;
+  }
+  uint32_t revision = word_at(bytes + 4);
+  return (revision == 1 || revision == 2) && word_at(bytes + 8) == length &&
+         word_at(bytes + 12) == 0 && zx_grants_pack_matches(bytes, length, size, sha256);
+}
+
 /* --- Answers ---------------------------------------------------------------- */
 
 static ZxValue field(ZxRuntime *r, ZxValue object, const char *name) {
@@ -270,9 +312,10 @@ static ZxValue prices(ZxRuntime *r, ZxValue answer) {
     char *product = text_field(r, row, "product", ZX_GRANTS_PRODUCT_MAX, &length);
     double price, regular, trial;
     if (product && zx_grants_product_valid(product, length) &&
-        integer_field(r, row, "price_units", &price) && price > 0 &&
-        integer_field(r, row, "regular_price_units", &regular) && regular >= price &&
-        integer_field(r, row, "trial_until", &trial)) {
+        integer_field(r, row, "price_units", &price) &&
+        integer_field(r, row, "regular_price_units", &regular) &&
+        integer_field(r, row, "trial_until", &trial) &&
+        zx_grants_price_valid(price, regular, trial)) {
       static const char *const names[] = {"product", "priceUnits", "regularPriceUnits",
                                           "trialUntil"};
       ZxValue values[] = {zx_utf8_bytes(r, product, length), zx_number(price),
@@ -438,32 +481,243 @@ static ZxValue native_pack_url(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return result;
 }
 
+static unsigned char *byte_array(ZxValue value, size_t *length);
+
+/* Downloaded bytes as a number array (TypeScript) or a Lua byte string. A
+   Lua string is borrowed; *owned says whether the caller frees the bytes.
+   NULL for anything else, or for an array item that is not a byte. */
+static const unsigned char *bytes_argument(ZxRuntime *r, ZxValue value, size_t *length,
+                                           unsigned char **owned) {
+  *owned = NULL;
+  if (value.type == ZX_STRING) {
+    const char *view = zx_byte_view(r, value);
+    if (!view || value.heap->length > ZX_PACK_BYTES_MAX) {
+      return NULL;
+    }
+    *length = value.heap->length;
+    return (const unsigned char *)view;
+  }
+  *owned = byte_array(value, length);
+  return *owned;
+}
+
+typedef int (*BytesCheck)(const unsigned char *, size_t, size_t, const char *);
+
+static ZxValue check_bytes(ZxRuntime *r, const ZxValue *args, size_t count,
+                           const char *name, BytesCheck check) {
+  double size = zx_check_number(args, count, 1, name);
+  char *sha256 = string_argument(r, args, count, 2);
+  size_t length = 0;
+  unsigned char *owned = NULL;
+  const unsigned char *bytes =
+      sha256 && size >= 0 && size == floor(size) && size <= ZX_PACK_BYTES_MAX
+          ? bytes_argument(r, args[0], &length, &owned)
+          : NULL;
+  int valid = bytes && check(bytes, length, (size_t)size, sha256);
+  free(owned);
+  free(sha256);
+  return zx_boolean(valid);
+}
+
 /* packMatches(bytes, size, sha256) → whether the bytes are that pack. */
 static ZxValue native_pack_matches(ZxRuntime *r, ZxValue self, const ZxValue *args,
                                    size_t count) {
   (void)self;
-  double size = zx_check_number(args, count, 1, "grants.packMatches");
-  char *sha256 = string_argument(r, args, count, 2);
-  if (!sha256 || args[0].type != ZX_ARRAY || size < 0 || size != floor(size) ||
-      size > 268435456.0) {
-    free(sha256);
-    return zx_boolean(0);
+  return check_bytes(r, args, count, "grants.packMatches", zx_grants_pack_matches);
+}
+
+/* imageMatches(bytes, size, sha256) → whether the bytes are that ZX01 image. */
+static ZxValue native_image_matches(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                    size_t count) {
+  (void)self;
+  return check_bytes(r, args, count, "grants.imageMatches", zx_grants_image_matches);
+}
+
+/* grantReusable(expiresAt, now) → whether a grant may be used again. */
+static ZxValue native_grant_reusable(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                     size_t count) {
+  (void)r;
+  (void)self;
+  return zx_boolean(count >= 2 && args[0].type == ZX_NUMBER &&
+                    args[1].type == ZX_NUMBER &&
+                    zx_grants_grant_reusable(args[0].number, args[1].number));
+}
+
+static int number_field(ZxRuntime *r, ZxValue object, const char *name, double *out) {
+  ZxValue value = field(r, object, name);
+  if (value.type != ZX_NUMBER) {
+    return 0;
   }
-  const ZxHeap *array = args[0].heap;
-  unsigned char *bytes = malloc(array->length ? array->length : 1);
-  if (!bytes) {
-    zx_error("grants: out of memory");
+  *out = value.number;
+  return 1;
+}
+
+/* shownPrice(price, now) → {units, regularUnits}: what Practice shows for a
+   product. Without a usable price from the node it is 100 Dew. During an
+   offer (trialUntil after now) with a higher regular price, regularUnits
+   is that regular price; otherwise it equals units. */
+static ZxValue native_shown_price(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                  size_t count) {
+  (void)self;
+  double now = zx_check_number(args, count, 1, "grants.shownPrice");
+  double price = ZX_GRANTS_PRACTICE_SHOWN_UNITS, regular = price, trial = 0;
+  if (!number_field(r, args[0], "priceUnits", &price) ||
+      !number_field(r, args[0], "regularPriceUnits", &regular) ||
+      !number_field(r, args[0], "trialUntil", &trial) ||
+      !zx_grants_price_valid(price, regular, trial)) {
+    price = regular = ZX_GRANTS_PRACTICE_SHOWN_UNITS;
+    trial = 0;
   }
-  int valid = 1;
-  for (size_t index = 0; index < array->length && valid; index++) {
-    ZxValue item = array->items[index];
-    valid = item.type == ZX_NUMBER && item.number >= 0 && item.number <= 255 &&
-            item.number == floor(item.number);
-    bytes[index] = valid ? (unsigned char)item.number : 0;
+  if (!(trial > now) || !(regular > price)) {
+    regular = price;
   }
-  valid = valid && zx_grants_pack_matches(bytes, array->length, (size_t)size, sha256);
-  free(bytes);
-  free(sha256);
+  static const char *const names[] = {"units", "regularUnits"};
+  ZxValue values[] = {zx_number(price), zx_number(regular)};
+  return record(r, names, values, 2);
+}
+
+/* ownershipRecord(accountId, owned) → Practice's offline ownership cache,
+   {"account_id":"<64 hex>","taichi":<bool>}, or undefined for a bad id. */
+static ZxValue native_ownership_record(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                       size_t count) {
+  (void)self;
+  char *account = string_argument(r, args, count, 0);
+  ZxValue result = zx_void();
+  if (account && zx_grants_owner_valid(account, strlen(account)) && count >= 2 &&
+      args[1].type == ZX_BOOLEAN) {
+    char text[128];
+    snprintf(text, sizeof text, "{\"account_id\":\"%s\",\"taichi\":%s}", account,
+             args[1].number != 0 ? "true" : "false");
+    result = zx_utf8(r, text);
+  }
+  free(account);
+  return result;
+}
+
+/* parseOwnership(text, accountId) → the cached ownership of that account,
+   or undefined when the cache is missing, malformed or another account's.
+   It only shows state offline; it never authorizes a download. */
+static ZxValue native_parse_ownership(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                      size_t count) {
+  (void)self;
+  char *wanted = string_argument(r, args, count, 1);
+  ZxValue cache = parse_whole(r, args, count);
+  size_t length = 0;
+  char *account = text_field(r, cache, "account_id", 64, &length);
+  ZxValue taichi = field(r, cache, "taichi");
+  ZxValue result = zx_void();
+  if (wanted && account && zx_grants_owner_valid(account, length) &&
+      strcmp(account, wanted) == 0 && taichi.type == ZX_BOOLEAN) {
+    result = zx_boolean(taichi.number != 0);
+  }
+  free(account);
+  free(wanted);
+  return result;
+}
+
+/* A short status word such as "done" or "pending"; NULL otherwise. */
+static char *status_field(ZxRuntime *r, ZxValue answer) {
+  size_t length = 0;
+  char *status = text_field(r, answer, "status", 32, &length);
+  for (size_t at = 0; status && at < length; at++) {
+    if (!((status[at] >= 'a' && status[at] <= 'z') || status[at] == '_')) {
+      free(status);
+      return NULL;
+    }
+  }
+  return status;
+}
+
+/* The owner an Island status names: 64 lowercase hex characters, and only
+   while the status is neither "signin" nor "unowned". Owned by the caller;
+   "" when there is none. */
+static char *island_owner(ZxRuntime *r, ZxValue answer, const char *status) {
+  size_t length = 0;
+  char *owner = text_field(r, answer, "owner", 64, &length);
+  if (!owner || !zx_grants_owner_valid(owner, length) ||
+      (status && (strcmp(status, "signin") == 0 || strcmp(status, "unowned") == 0))) {
+    free(owner);
+    owner = calloc(1, 1);
+    if (!owner) {
+      zx_error("grants: out of memory");
+    }
+  }
+  return owner;
+}
+
+/* islandStatus(json) → {owner, status, islandOwned, connected} from the Dew
+   service's status answer, {owner, status, island_owned, connected}. The
+   owner is "" unless it is 64 lowercase hex and the status is neither
+   "signin" nor "unowned"; islandOwned needs that owner. Undefined when the
+   answer is not an object. */
+static ZxValue native_island_status(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                    size_t count) {
+  (void)self;
+  ZxValue answer = parse_whole(r, args, count);
+  if (answer.type != ZX_OBJECT) {
+    return zx_void();
+  }
+  char *status = status_field(r, answer);
+  char *owner = island_owner(r, answer, status);
+  ZxValue owned = field(r, answer, "island_owned");
+  ZxValue connected = field(r, answer, "connected");
+  static const char *const names[] = {"owner", "status", "islandOwned", "connected"};
+  ZxValue values[] = {
+      zx_utf8(r, owner), zx_utf8(r, status ? status : ""),
+      zx_boolean(owner[0] != '\0' && owned.type == ZX_BOOLEAN && owned.number != 0),
+      zx_boolean(connected.type == ZX_BOOLEAN && connected.number != 0)};
+  free(status);
+  free(owner);
+  return record(r, names, values, 4);
+}
+
+/* islandGrant(json, owner, now) → {grant, expiresAt, origin} for a usable
+   Island grant answer, {status, owner, product, grant, expires_at, origin}:
+   status "done", product "shovey.island", the same owner as `owner` (64
+   lowercase hex), an Island token valid at `now`, and the origin of the
+   node that issued it, the only node where the grant opens the package.
+   Undefined otherwise. */
+static ZxValue native_island_grant(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                   size_t count) {
+  (void)self;
+  double now = zx_check_number(args, count, 2, "grants.islandGrant");
+  char *wanted = string_argument(r, args, count, 1);
+  ZxValue answer = parse_whole(r, args, count);
+  char *status = status_field(r, answer);
+  char *owner = island_owner(r, answer, status);
+  size_t product_length = 0, length = 0;
+  char *product = text_field(r, answer, "product", ZX_GRANTS_PRODUCT_MAX, &product_length);
+  char *grant = text_field(r, answer, "grant", ZX_GRANTS_TOKEN_MAX, &length);
+  size_t origin_length = 0;
+  char *origin = text_field(r, answer, "origin", 300, &origin_length);
+  double expires;
+  ZxValue result = zx_void();
+  if (wanted && origin && origin_valid(origin) && status && strcmp(status, "done") == 0 &&
+      owner[0] != '\0' &&
+      strcmp(owner, wanted) == 0 && product && strcmp(product, "shovey.island") == 0 &&
+      grant && integer_field(r, answer, "expires_at", &expires) &&
+      zx_grants_token_valid(ZX_GRANTS_ISLAND, grant, length, expires, now)) {
+    static const char *const names[] = {"grant", "expiresAt", "origin"};
+    ZxValue values[] = {zx_utf8_bytes(r, grant, length), zx_number(expires),
+                        zx_utf8_bytes(r, origin, origin_length)};
+    result = record(r, names, values, 3);
+  }
+  free(wanted);
+  free(origin);
+  free(status);
+  free(owner);
+  free(product);
+  free(grant);
+  return result;
+}
+
+/* ownerValid(text) → whether it is an account id, 64 lowercase hex. */
+static ZxValue native_owner_valid(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                  size_t count) {
+  (void)self;
+  char *owner = string_argument(r, args, count, 0);
+  int valid = owner && zx_grants_owner_valid(owner, strlen(owner));
+  free(owner);
   return zx_boolean(valid);
 }
 
@@ -1050,4 +1304,12 @@ void zx_grants_register(ZxRuntime *r, void *host) {
   zx_register_native(r, "grants.packFile", native_pack_file);
   zx_register_native(r, "grants.openPack", native_open_pack);
   zx_register_native(r, "grants.packBuffer", native_pack_buffer);
+  zx_register_native(r, "grants.imageMatches", native_image_matches);
+  zx_register_native(r, "grants.grantReusable", native_grant_reusable);
+  zx_register_native(r, "grants.shownPrice", native_shown_price);
+  zx_register_native(r, "grants.ownershipRecord", native_ownership_record);
+  zx_register_native(r, "grants.parseOwnership", native_parse_ownership);
+  zx_register_native(r, "grants.islandStatus", native_island_status);
+  zx_register_native(r, "grants.islandGrant", native_island_grant);
+  zx_register_native(r, "grants.ownerValid", native_owner_valid);
 }

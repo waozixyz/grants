@@ -2,4 +2,8 @@
 
 ## Unreleased
 
+- Give Lua callers the shared checks: Shovey Island's status, grant and ZX01 image checks, with downloaded bytes passed as Lua byte strings.
+- Carry the issuing node's origin with every grant, so paid packs download from the node that can open them.
+- Add the contract's caching rules: price and ownership refresh intervals, grant reuse while more than 60 seconds remain, Practice's offline ownership cache, and the 100 Dew price shown before the node answers.
+- Check every contract rule in `grants.test.ts`, and ownership, purchase, insufficient Dew, expiry, wrong owner and pack hash mismatches against a private Mesh node with `tests/private_node.py`.
 - Present Grants in a concise product-first README and preserve API and integration details in linked documentation.

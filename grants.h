@@ -26,13 +26,40 @@ enum {
   ZX_GRANTS_URL_MAX = 1024
 };
 
+/* How long the node's answers are reused, in seconds: the public price
+   list at most every 600 s, the owned products at most every 60 s after
+   the first read for an account, and a grant while it still has more than
+   60 s left. An Island grant is valid for at most an hour. */
+enum {
+  ZX_GRANTS_PRICES_SECONDS = 600,
+  ZX_GRANTS_OWNED_SECONDS = 60,
+  ZX_GRANTS_REUSE_MARGIN = 60,
+  ZX_GRANTS_ISLAND_LIFETIME = 3600
+};
+
+/* What Practice shows before the node answers: 100 Dew in integer
+   millionths. */
+#define ZX_GRANTS_PRACTICE_SHOWN_UNITS 100000000.0
+
 /* A product name: 1 to 47 of [a-z0-9._-]. */
 int zx_grants_product_valid(const char *product, size_t length);
+
+/* An account id: 64 lowercase hex characters. */
+int zx_grants_owner_valid(const char *owner, size_t length);
+
+/* A price row the node may answer: a whole price above zero, a whole regular
+   price at least as high and a whole offer end time. */
+int zx_grants_price_valid(double price_units, double regular_price_units,
+                          double trial_until);
 
 /* Whether `token` is a grant of `family` that is still usable at `now`
    (unix seconds) when it expires at `expires_at`. */
 int zx_grants_token_valid(ZxGrantsFamily family, const char *token, size_t length,
                           double expires_at, double now);
+
+/* Whether a grant that expires at `expires_at` may be used again at `now`
+   instead of asking the node for a new one. */
+int zx_grants_grant_reusable(double expires_at, double now);
 
 /* Writes the pack's address on the node: `base` (an https origin, or a loopback
    http://127.0.0.1:<port> node), the package `route`, the pack's lowercase SHA-256 and
@@ -45,5 +72,12 @@ int zx_grants_pack_url(char *out, size_t capacity, const char *base, const char 
    bytes whose SHA-256 is the lowercase hex `sha256`. */
 int zx_grants_pack_matches(const unsigned char *bytes, size_t length, size_t size,
                            const char *sha256);
+
+/* Whether the downloaded bytes are exactly a pinned ZX01 image: they match
+   `size` and `sha256` as above and start with the ZX01 header the Ziran
+   reader accepts (magic "ZX01", revision 1 or 2, the image's own size and
+   a zero reserved word). Shovey Island is delivered this way. */
+int zx_grants_image_matches(const unsigned char *bytes, size_t length, size_t size,
+                            const char *sha256);
 
 #endif

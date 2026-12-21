@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `byteString`, which turns a downloaded byte array into one byte string so Lua callers join download chunks without copying byte by byte.
 - Read node answers with the `ziran/json` host codec now that the runtime JSON parser is gone, and pin Mesh, HTTP and JSON exactly.
 - Give Lua callers the shared checks: Shovey Island's status, grant and ZX01 image checks, with downloaded bytes passed as Lua byte strings.
 - Carry the issuing node's origin with every grant, so paid packs download from the node that can open them.

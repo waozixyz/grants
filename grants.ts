@@ -135,6 +135,10 @@ export const islandGrant: (
 export const imageMatches: (bytes: number[] | string, size: number, sha256: string) => boolean =
   native("grants.imageMatches");
 
+/** A downloaded byte array as one byte string (each byte one unit), or
+    undefined when an item is not a byte. Lua callers join chunks with it. */
+export const byteString: (bytes: number[]) => string | undefined = native("grants.byteString");
+
 export interface PackFile {
   name: string;
   size: number;

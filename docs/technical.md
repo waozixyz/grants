@@ -27,6 +27,7 @@ and passes downloaded bytes as Lua byte strings.
 | `parseCatalog(json)` | A pack catalog (schema 1): every pack's practice, language, voice, SHA-256, size and product. One bad row rejects the catalog. |
 | `packUrl(base, route, sha256, grant?)` | A pack's address: `https://<host>/<route>/<sha256>.zx`, then `/<grant>` for a paid pack. A loopback node, `http://127.0.0.1:<port>`, is accepted for local development. |
 | `packMatches(bytes, size, sha256)` | Whether downloaded bytes (a byte array or a Lua byte string) are exactly the catalog's pack. |
+| `byteString(bytes)` | A downloaded byte array as one byte string, each byte one unit, or undefined when an item is not a byte. Lua callers join `ziran/http` chunks with it. |
 | `imageMatches(bytes, size, sha256)` | Whether downloaded bytes are exactly a pinned ZX01 image: the size and SHA-256 above and the header the Ziran reader accepts (`ZX01`, revision 1 or 2, its own size, a zero reserved word). |
 | `ownerValid(id)` | An account id: 64 lowercase hex characters. |
 | `shownPrice(price, now)` | What to show for a product: 100 Dew until the node answers, and the regular price beside the offer while `trialUntil` is after `now` and the regular price is higher. |

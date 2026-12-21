@@ -15,6 +15,7 @@ import {
   ownerValid,
   ownershipRecord,
   packMatches,
+  byteString,
   packUrl,
   parseCatalog,
   parseGrant,
@@ -325,6 +326,13 @@ check(!imageMatches(magic, magic.length, hex(magic)), "magic must be ZX01");
 const good = image(2, 0);
 check(!imageMatches(good, good.length - 1, hex(good)), "image size must match the pin");
 check(!imageMatches(good, good.length, hash), "image hash must match the pin");
+const joined = byteString(good);
+check(joined !== undefined && joined.length === good.length && joined.charCodeAt(4) === good[4],
+  "byteString keeps each byte as one unit");
+check(joined !== undefined && imageMatches(joined, good.length, hex(good)), "a byte string checks like its bytes");
+const high = byteString([0, 128, 255]);
+check(high !== undefined && high.length === 3 && high.charCodeAt(2) === 255, "byteString keeps high bytes");
+check(byteString([0, 256]) === undefined && byteString([1.5]) === undefined, "byteString refuses non-bytes");
 
 // --- Node outcomes: refusal before any request, one re-login, 402 and 403 ----------
 interface Call {

@@ -529,6 +529,21 @@ static ZxValue native_image_matches(ZxRuntime *r, ZxValue self, const ZxValue *a
   return check_bytes(r, args, count, "grants.imageMatches", zx_grants_image_matches);
 }
 
+/* byteString(bytes) → a downloaded byte array as one byte string, so a Lua
+   caller can keep and join chunks without copying them byte by byte. */
+static ZxValue native_byte_string(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                                  size_t count) {
+  (void)self;
+  size_t length = 0;
+  unsigned char *bytes = count >= 1 ? byte_array(args[0], &length) : NULL;
+  if (!bytes) {
+    return zx_void();
+  }
+  ZxValue text = zx_byte_string(r, (const char *)bytes, length);
+  free(bytes);
+  return text;
+}
+
 /* grantReusable(expiresAt, now) → whether a grant may be used again. */
 static ZxValue native_grant_reusable(ZxRuntime *r, ZxValue self, const ZxValue *args,
                                      size_t count) {
@@ -1301,6 +1316,7 @@ void zx_grants_register(ZxRuntime *r, void *host) {
   zx_register_native(r, "grants.openPack", native_open_pack);
   zx_register_native(r, "grants.packBuffer", native_pack_buffer);
   zx_register_native(r, "grants.imageMatches", native_image_matches);
+  zx_register_native(r, "grants.byteString", native_byte_string);
   zx_register_native(r, "grants.grantReusable", native_grant_reusable);
   zx_register_native(r, "grants.shownPrice", native_shown_price);
   zx_register_native(r, "grants.ownershipRecord", native_ownership_record);

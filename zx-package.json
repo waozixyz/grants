@@ -20,8 +20,8 @@
     ]
   },
   "dependencies": {
-    "ziran/http": "5fe18429dace37c2e10ae0d66f3bcc4a9a948785",
-    "ziran/json": "69ee1a4baf46c4e3bbd741dc116e4ac4c7ae661d",
-    "ziran/mesh": "5e897b91b4e29e533bb89cb433eaa438bf2b3208"
+    "ziran/http": "428c41ad7be05642641767b62df89e953c3863e1",
+    "ziran/json": "31ac38b208fa739887196f48f69724c8089b08fd",
+    "ziran/mesh": "ad9b9f49b1c51c4bfd8069dd74edd64728498ac9"
   }
 }

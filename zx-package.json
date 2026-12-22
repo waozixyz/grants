@@ -22,6 +22,6 @@
   "dependencies": {
     "ziran/http": "4df7617bd70e66985fe157f2a7b13906e74d7619",
     "ziran/json": "6a65096726a205d848f3cee6206cf96b1e5e4d49",
-    "ziran/mesh": "f1d7c1e077d533e1b23b5171200b03d379bad8bf"
+    "ziran/mesh": "1e4ed25298c7286101c008ad5181bc517016b65a"
   }
 }

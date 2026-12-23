@@ -115,7 +115,7 @@ match before any file is exposed.
 `tests/grants_rules.c` checks the C rules of `grants.h` as C callers use them, under the sanitizers (its header shows the command). `grants.test.ts` checks every rule above, including the node
 outcomes with a fake transport:
 
-    ../../ziran/ziran run grants.test.ts
+    ../../ziran/tools/private-app ../../ziran/ziran run grants.test.ts
 
 `tests/private_node.py` starts a waozi/mesh-server build inside its own
 network namespace, so nothing but loopback exists, with new keys, dummy

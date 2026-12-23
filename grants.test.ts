@@ -2,7 +2,7 @@
 // purchases, grants per product family, caching, Practice's ownership
 // cache, Shovey Island status and grants, pack addresses and pack checks,
 // and the node outcomes. Run from the repository root:
-//   ../../ziran/ziran run grants.test.ts
+//   ../../ziran/tools/private-app ../../ziran/ziran run grants.test.ts
 import { print } from "ziran";
 import { sha256 } from "ziran/crypto/sha256";
 import {

@@ -170,8 +170,10 @@ def main():
         for got, wanted, name in checks:
             print(("ok   " if got == wanted else "FAIL ") + f"node: {name} ({got})", flush=True)
             failed += got != wanted
-        flow = subprocess.run([str(args.ziran), "run", "node.test.ts"], cwd=ROOT)
-        app = subprocess.run(args.then, cwd=ROOT).returncode if args.then else 0
+        # Never the user's records or account; the node is in this network.
+        private = [str(ROOT.parents[1] / "ziran/tools/private-app"), "--same-network"]
+        flow = subprocess.run([*private, str(args.ziran), "run", "node.test.ts"], cwd=ROOT)
+        app = subprocess.run([*private, *args.then], cwd=ROOT).returncode if args.then else 0
         if failed or flow.returncode or app:
             raise SystemExit("private node checks failed")
         print("private node: all checks passed", flush=True)

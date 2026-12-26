@@ -827,7 +827,7 @@ static ZxValue native_parse_catalog(ZxRuntime *r, ZxValue self, const ZxValue *a
 /* --- Node calls ------------------------------------------------------------------ */
 
 /* The account calls of the released unlock client. */
-typedef enum { ACTION_READ, ACTION_BUY, ACTION_GRANT, ACTION_UNKNOWN } Action;
+typedef enum { ACTION_READ, ACTION_BALANCE, ACTION_BUY, ACTION_GRANT, ACTION_UNKNOWN } Action;
 
 static Action action_of(ZxRuntime *r, ZxValue value) {
   size_t length;
@@ -835,6 +835,8 @@ static Action action_of(ZxRuntime *r, ZxValue value) {
   Action action = ACTION_UNKNOWN;
   if (text && strcmp(text, "read") == 0) {
     action = ACTION_READ;
+  } else if (text && strcmp(text, "balance") == 0) {
+    action = ACTION_BALANCE;
   } else if (text && strcmp(text, "buy") == 0) {
     action = ACTION_BUY;
   } else if (text && strcmp(text, "grant") == 0) {
@@ -900,9 +902,9 @@ static ZxValue native_unlock_request(ZxRuntime *r, ZxValue self, const ZxValue *
     return zx_void();
   }
   static const char *const names[] = {"method", "path", "body", "maxBytes"};
-  if (action == ACTION_READ) {
-    ZxValue values[] = {zx_utf8(r, "GET"), zx_utf8(r, "/api/v1/unlocks"),
-                        zx_utf8(r, ""), zx_number(4096)};
+  if (action == ACTION_READ || action == ACTION_BALANCE) {
+    const char *path = action == ACTION_BALANCE ? "/api/v1/storage/plan" : "/api/v1/unlocks";
+    ZxValue values[] = {zx_utf8(r, "GET"), zx_utf8(r, path), zx_utf8(r, ""), zx_number(4096)};
     return record(r, names, values, 4);
   }
   ZxValue values[] = {
@@ -921,7 +923,7 @@ static ZxValue outcome(ZxRuntime *r, const char *state) {
 static int text_is(ZxRuntime *r, ZxValue value, const char *expected) {
   size_t length;
   char *text = value.type == ZX_STRING ? zx_to_utf8_bytes(r, value, &length) : NULL;
-  int same = text && strcmp(text, expected) == 0;
+  int same = text && length == strlen(expected) && memcmp(text, expected, length) == 0;
   free(text);
   return same;
 }
@@ -978,19 +980,37 @@ static ZxValue native_unlock_outcome(ZxRuntime *r, ZxValue self, const ZxValue *
   if (!text_is(r, state, "ready") || body.type != ZX_STRING) {
     return outcome(r, "failed");
   }
+  if (action == ACTION_BALANCE) {
+    ZxValue answer = parse_whole(r, &body, 1);
+    size_t length = 0;
+    char *owner = text_field(r, answer, "account_id", 64, &length);
+    int matches = owner && zx_grants_owner_valid(owner, length) &&
+                  text_is(r, field(r, field(r, result, "scope"), "accountId"), owner);
+    free(owner);
+    double scale, units;
+    if (!matches || !text_is(r, field(r, answer, "asset_id"), "waozi:token") ||
+        !integer_field(r, answer, "units_per_dew", &scale) || scale != 1000000 ||
+        !integer_field(r, field(r, answer, "plan"), "balance", &units) || units < 0) {
+      return outcome(r, "failed");
+    }
+    static const char *const names[] = {"state", "units"};
+    ZxValue values[] = {zx_utf8(r, "balance"), zx_number(units)};
+    return record(r, names, values, 2);
+  }
   if (action == ACTION_READ) {
     ZxValue unlocks = native_parse_unlocks(r, self, &body, 1);
     if (unlocks.type != ZX_OBJECT) {
       return outcome(r, "failed");
     }
     ZxValue owned_list = field(r, unlocks, "owned");
-    int owned = 0;
+    int owned = 0, ember = 0;
     size_t wanted = 0;
     char *expected =
         args[1].type == ZX_STRING ? zx_to_utf8_bytes(r, args[1], &wanted) : NULL;
     for (size_t index = 0; expected && index < owned_list.heap->length; index++) {
       size_t length;
       char *product = zx_to_utf8_bytes(r, owned_list.heap->items[index], &length);
+      ember = ember || (product && strcmp(product, "practice.ember") == 0);
       owned = owned ||
               (product && length == wanted && memcmp(product, expected, length) == 0);
       free(product);
@@ -999,6 +1019,12 @@ static ZxValue native_unlock_outcome(ZxRuntime *r, ZxValue self, const ZxValue *
     static const char *const names[] = {"state", "owned", "prices", "practice"};
     ZxValue values[] = {zx_utf8(r, "owned"), zx_boolean(owned),
                         field(r, unlocks, "prices"), field(r, unlocks, "practice")};
+    /* Ember is a permanent unlock even if the separate star ledger is unavailable. */
+    if (ember && values[3].type != ZX_OBJECT) {
+      static const char *const partial[] = {"state", "owned", "prices", "emberOwned"};
+      values[3] = zx_boolean(1);
+      return record(r, partial, values, 4);
+    }
     return record(r, names, values, values[3].type == ZX_OBJECT ? 4 : 3);
   }
   if (action == ACTION_BUY) {

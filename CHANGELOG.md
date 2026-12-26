@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read the signed-in account’s Dew balance and retain Ember ownership independently of star data.
 - Support price-confirmed Dew purchases, repeatable star packs and account skin ownership.
 - Add `byteString`, which turns a downloaded byte array into one byte string so Lua callers join download chunks without copying byte by byte.
 - Read node answers with the `ziran/json` host codec now that the runtime JSON parser is gone, and pin Mesh, HTTP and JSON exactly.

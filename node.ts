@@ -20,7 +20,7 @@ import {
 // The requests and the reading of every answer are C (grants.c); this
 // entry only joins them to the Mesh account request.
 
-export type UnlockAction = "read" | "buy" | "grant";
+export type UnlockAction = "read" | "balance" | "buy" | "grant";
 
 export type PurchaseConfirmation =
   | { expectedUnits: number; expectedStars?: number }
@@ -29,7 +29,8 @@ export type PurchaseConfirmation =
 export type UnlockOutcome =
   | { state: "pending" | "cancelled" | "signin" | "offline" | "failed" }
   | { state: "insufficient" | "refused" | "unlocked" }
-  | { state: "owned"; owned: boolean; prices: ProductPrice[]; practice?: PracticeEntitlements }
+  | { state: "balance"; units: number }
+  | { state: "owned"; owned: boolean; prices: ProductPrice[]; practice?: PracticeEntitlements; emberOwned?: boolean }
   | { state: "granted"; grant: string; expiresAt: number; origin: string };
 
 export interface UnlockOperation {

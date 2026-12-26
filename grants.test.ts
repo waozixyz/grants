@@ -406,6 +406,24 @@ function bearerCall(status: number, body: string, action: "read" | "buy" | "gran
     outcome: settle(startUnlock(options(owner, true) as never, action, action === "grant" && family === islandGrants ? "shovey.island" : "inbe.practice.taichi", family, fake.transport as never))
   };
 }
+const plan = { account_id: owner, asset_id: "waozi:token", units_per_dew: 1000000, plan: { balance: 1234567 } };
+function readBalance(answer: unknown) {
+  const fake = fakeTransport([{ status: 200, body: JSON.stringify(answer) }]);
+  const result = settle(startUnlock(options(owner, true) as never, "balance", "inbe.practice.taichi", practiceGrants, fake.transport as never));
+  check(fake.calls.length === 1 && fake.calls[0].method === "GET" && fake.calls[0].url.endsWith("/api/v1/storage/plan"), "one authenticated balance GET");
+  return result;
+}
+same(readBalance(plan), { state: "balance", units: 1234567 }, "actual Dew millionths");
+same(readBalance({ ...plan, plan: { balance: 0 } }), { state: "balance", units: 0 }, "zero Dew");
+for (const bad of [{ ...plan, account_id: other }, { ...plan, asset_id: "other" },
+  { ...plan, units_per_dew: 1 }, { ...plan, plan: { balance: -1 } }, { ...plan, plan: { balance: 1.5 } }]) {
+  same(readBalance(bad), { state: "failed" }, "reject unrelated or invalid balance");
+}
+const partial = bearerCall(200, '{"unlocks":[{"product":"practice.ember"}],"products":[]}', "read").outcome;
+check(partial?.state === "owned" && partial.emberOwned === true && partial.practice === undefined, "Ember independent of star ledger");
+const original = fakeTransport([{ status: 200, body: '{"product":"practice.ember","unlocked":true,"price_units":4000000}' }]);
+same(settle(startUnlock(options(owner, true) as never, "buy", "practice.ember", practiceGrants, original.transport as never, { expectedUnits: 40000000 })), { state: "unlocked" }, "existing receipt keeps original price");
+check(original.calls.length === 1, "no repeat charge for old receipt");
 const wallet = bearerCall(200, '{"unlocks":[{"product":"practice.ember"}],"products":[],"purchased_stars":150,"star_spends":{"practice.orbit":80}}', "read").outcome;
 check(wallet?.state === "owned" && wallet.practice?.ember === true && wallet.practice.purchasedStars === 150 && wallet.practice.orbit === 80 && wallet.practice.bloom === 0, "account purchases on a shared read");
 for (const spends of ['{"practice.tidal":61}', '{"practice.orbit":81}', '{"practice.bloom":1.5}', '{"practice.other":1}']) {

@@ -84,6 +84,7 @@ without an account id, or a session bound to another account or client
 | Action | Request | What comes back |
 | --- | --- | --- |
 | `read` | `GET /api/v1/unlocks` | `owned` (whether the account owns the product) with the prices |
+| `balance` | `GET /api/v1/storage/plan` | `balance` with `units` in millionths of Dew after checking the account, asset and scale |
 | `buy` | `POST /api/v1/unlocks` `{"product"}` | `unlocked`, or `insufficient` for HTTP 402 |
 | `grant` | `POST /api/v1/unlocks/grant` `{"product"}` | `granted` with the grant, its expiry and the node's `origin`, or `refused` for HTTP 403 |
 
@@ -98,7 +99,7 @@ replays the original purchase. A skin bought with purchased stars uses
 `{ spendStars }` instead. Read ownership again to reconcile the account after
 any purchase. The optional `practice` result includes `ember` ownership and
 the amounts deducted for `tidal`, `orbit` and `bloom`. Missing or invalid
-account data disables the extension. `pricesRequest(origin)` gives the public price list request,
+star data disables spending. An Ember unlock still appears as `emberOwned: true` in that case. `pricesRequest(origin)` gives the public price list request,
 `GET /api/v1/unlocks/products`, for `ziran/http`.
 
 ## Packs

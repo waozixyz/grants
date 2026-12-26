@@ -90,8 +90,15 @@ without an account id, or a session bound to another account or client
 Every action can also end `pending`, `cancelled`, `signin` (the account, its
 login or its two-factor step needs attention), `offline` (no answer) or
 `failed`.
-`startUnlock(options, action, product, family, transport)` starts one and is
-polled. `pricesRequest(origin)` gives the public price list request,
+`startUnlock(options, action, product, family, transport, confirmation?)` starts
+one and is polled. For a purchase, pass `{ expectedUnits }` in millionths of
+Dew. Repeatable Practice packs also require `expectedStars`, the lifetime
+`practice.purchasedStars` from the last account read. Reusing that total
+replays the original purchase. A skin bought with purchased stars uses
+`{ spendStars }` instead. Read ownership again to reconcile the account after
+any purchase. The optional `practice` result includes `ember` ownership and
+the amounts deducted for `tidal`, `orbit` and `bloom`. Missing or invalid
+account data disables the extension. `pricesRequest(origin)` gives the public price list request,
 `GET /api/v1/unlocks/products`, for `ziran/http`.
 
 ## Packs

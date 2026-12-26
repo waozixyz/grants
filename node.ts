@@ -6,7 +6,7 @@ import type {
   AccountRequestResult
 } from "ziran/mesh/account-request";
 import type { Transport } from "ziran/mesh/login";
-import type { PackArchive, ProductPrice } from "./grants";
+import type { PackArchive, PracticeEntitlements, ProductPrice } from "./grants";
 import { packBuffer } from "./grants";
 import {
   cancel as cancelTransfer,
@@ -22,10 +22,14 @@ import {
 
 export type UnlockAction = "read" | "buy" | "grant";
 
+export type PurchaseConfirmation =
+  | { expectedUnits: number; expectedStars?: number }
+  | { spendStars: number };
+
 export type UnlockOutcome =
   | { state: "pending" | "cancelled" | "signin" | "offline" | "failed" }
   | { state: "insufficient" | "refused" | "unlocked" }
-  | { state: "owned"; owned: boolean; prices: ProductPrice[] }
+  | { state: "owned"; owned: boolean; prices: ProductPrice[]; practice?: PracticeEntitlements }
   | { state: "granted"; grant: string; expiresAt: number; origin: string };
 
 export interface UnlockOperation {
@@ -35,7 +39,8 @@ export interface UnlockOperation {
 
 const unlockRequest: (
   action: UnlockAction,
-  product: string
+  product: string,
+  confirmation?: PurchaseConfirmation
 ) => AccountRequest | undefined = native("grants.unlockRequest");
 const unlockOutcome: (
   action: UnlockAction,
@@ -65,9 +70,10 @@ export function startUnlock(
   action: UnlockAction,
   product: string,
   family: number,
-  transport: Transport
+  transport: Transport,
+  confirmation?: PurchaseConfirmation
 ): UnlockOperation | undefined {
-  const request = unlockRequest(action, product);
+  const request = unlockRequest(action, product, confirmation);
   if (request === undefined) {
     return undefined;
   }

@@ -331,6 +331,36 @@ static ZxValue native_parse_prices(ZxRuntime *r, ZxValue self, const ZxValue *ar
   return prices(r, parse_whole(r, args, count));
 }
 
+/* Legacy nodes omit this extension. A malformed extension must never enable
+   spending, but it need not interrupt unrelated course downloads. */
+static ZxValue practice_entitlements(ZxRuntime *r, ZxValue answer, int ember) {
+  double total;
+  ZxValue spends = field(r, answer, "star_spends");
+  if (!integer_field(r, answer, "purchased_stars", &total) || total < 0 ||
+      spends.type != ZX_OBJECT) {
+    return zx_void();
+  }
+  static const char *const products[] = {"practice.tidal", "practice.orbit", "practice.bloom"};
+  static const int limits[] = {60, 100, 120};
+  static const char *const names[] = {"ember", "purchasedStars", "tidal", "orbit", "bloom"};
+  ZxValue values[5] = {zx_boolean(ember), zx_number(total)};
+  double remaining = total;
+  size_t entries = 0;
+  for (size_t i = 0; i < 3; i++) {
+    double amount = 0;
+    if (field(r, spends, products[i]).type != ZX_VOID) {
+      if (!integer_field(r, spends, products[i], &amount) || amount <= 0 ||
+          amount > limits[i] || amount > remaining) {
+        return zx_void();
+      }
+      remaining -= amount;
+      entries++;
+    }
+    values[i + 2] = zx_number(amount);
+  }
+  return entries == spends.heap->length ? record(r, names, values, 5) : zx_void();
+}
+
 /* {"unlocks":[{"product"}],"products":[...]}: the owned products and the
    prices; undefined when either list is missing. */
 static ZxValue native_parse_unlocks(ZxRuntime *r, ZxValue self, const ZxValue *args,
@@ -347,20 +377,22 @@ static ZxValue native_parse_unlocks(ZxRuntime *r, ZxValue self, const ZxValue *a
   if (!owned) {
     zx_error("grants: out of memory");
   }
+  int ember = 0;
   size_t kept = 0;
   for (size_t index = 0; index < unlocks.heap->length; index++) {
     size_t length;
     char *product = text_field(r, unlocks.heap->items[index], "product",
                                ZX_GRANTS_PRODUCT_MAX, &length);
     if (product && zx_grants_product_valid(product, length)) {
+      ember = ember || strcmp(product, "practice.ember") == 0;
       owned[kept++] = zx_utf8_bytes(r, product, length);
     }
     free(product);
   }
-  static const char *const names[] = {"owned", "prices"};
-  ZxValue values[] = {zx_array(r, owned, kept), rows};
+  static const char *const names[] = {"owned", "prices", "practice"};
+  ZxValue values[] = {zx_array(r, owned, kept), rows, practice_entitlements(r, answer, ember)};
   free(owned);
-  return record(r, names, values, 2);
+  return record(r, names, values, values[2].type == ZX_OBJECT ? 3 : 2);
 }
 
 /* Whether a purchase answer unlocked `product`: {"product":..., "unlocked":true}. */
@@ -812,6 +844,41 @@ static Action action_of(ZxRuntime *r, ZxValue value) {
   return action;
 }
 
+/* The product has already passed the restricted product-name alphabet. */
+static ZxValue confirmed_body(ZxRuntime *r, ZxValue name, ZxValue confirmation) {
+  if (confirmation.type != ZX_OBJECT) {
+    return zx_void();
+  }
+  double units, stars;
+  int spend = field(r, confirmation, "spendStars").type != ZX_VOID;
+  int pack = field(r, confirmation, "expectedStars").type != ZX_VOID;
+  if (spend) {
+    if (pack || field(r, confirmation, "expectedUnits").type != ZX_VOID ||
+        !integer_field(r, confirmation, "spendStars", &stars) || stars <= 0) {
+      return zx_void();
+    }
+  } else if (!integer_field(r, confirmation, "expectedUnits", &units) || units <= 0 ||
+             (pack && (!integer_field(r, confirmation, "expectedStars", &stars) || stars < 0))) {
+    return zx_void();
+  }
+  size_t length;
+  char *product = zx_to_utf8_bytes(r, name, &length);
+  if (!product) {
+    return zx_void();
+  }
+  char body[ZX_GRANTS_PRODUCT_MAX + 112];
+  if (spend) {
+    snprintf(body, sizeof body, "{\"product\":\"%s\",\"spend_stars\":%.0f}", product, stars);
+  } else if (pack) {
+    snprintf(body, sizeof body, "{\"product\":\"%s\",\"expected_units\":%.0f,\"expected_stars\":%.0f}",
+             product, units, stars);
+  } else {
+    snprintf(body, sizeof body, "{\"product\":\"%s\",\"expected_units\":%.0f}", product, units);
+  }
+  free(product);
+  return zx_utf8(r, body);
+}
+
 /* unlockRequest(action, product) → the Mesh account request: "read" is
    GET /api/v1/unlocks (its answer carries the price list, so up to 4096
    bytes), "buy" POST /api/v1/unlocks and "grant" POST
@@ -823,6 +890,12 @@ static ZxValue native_unlock_request(ZxRuntime *r, ZxValue self, const ZxValue *
   }
   Action action = action_of(r, args[0]);
   ZxValue body = native_request_body(r, self, args + 1, 1);
+  if (count > 2 && args[2].type != ZX_VOID) {
+    if (action != ACTION_BUY || body.type != ZX_STRING) {
+      return zx_void();
+    }
+    body = confirmed_body(r, args[1], args[2]);
+  }
   if (action == ACTION_UNKNOWN || body.type != ZX_STRING) {
     return zx_void();
   }
@@ -923,10 +996,10 @@ static ZxValue native_unlock_outcome(ZxRuntime *r, ZxValue self, const ZxValue *
       free(product);
     }
     free(expected);
-    static const char *const names[] = {"state", "owned", "prices"};
+    static const char *const names[] = {"state", "owned", "prices", "practice"};
     ZxValue values[] = {zx_utf8(r, "owned"), zx_boolean(owned),
-                        field(r, unlocks, "prices")};
-    return record(r, names, values, 3);
+                        field(r, unlocks, "prices"), field(r, unlocks, "practice")};
+    return record(r, names, values, values[3].type == ZX_OBJECT ? 4 : 3);
   }
   if (action == ACTION_BUY) {
     ZxValue purchase_args[] = {body, args[1]};

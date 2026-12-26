@@ -25,7 +25,17 @@ export interface ProductPrice {
   trialUntil: number;
 }
 
+/** Lifetime purchase total and the purchased portion spent on each skin. */
+export interface PracticeEntitlements {
+  ember: boolean;
+  purchasedStars: number;
+  tidal: number;
+  orbit: number;
+  bloom: number;
+}
+
 export interface Unlocks {
+  practice?: PracticeEntitlements;
   owned: string[];
   prices: ProductPrice[];
 }

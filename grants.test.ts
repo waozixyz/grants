@@ -338,14 +338,15 @@ check(byteString([0, 256]) === undefined && byteString([1.5]) === undefined, "by
 interface Call {
   method: string;
   url: string;
+  body: string;
 }
 function fakeTransport(answers: { status: number; body: string }[]) {
   const calls: Call[] = [];
   return {
     calls,
     transport: {
-      start: (request: { method: string; url: string }) => {
-        calls.push({ method: request.method, url: request.url });
+      start: (request: { method: string; url: string; body: string }) => {
+        calls.push({ method: request.method, url: request.url, body: request.body });
         return { state: "started" as const, id: calls.length };
       },
       poll: (id: number) => {
@@ -405,6 +406,21 @@ function bearerCall(status: number, body: string, action: "read" | "buy" | "gran
     outcome: settle(startUnlock(options(owner, true) as never, action, action === "grant" && family === islandGrants ? "shovey.island" : "inbe.practice.taichi", family, fake.transport as never))
   };
 }
+const wallet = bearerCall(200, '{"unlocks":[{"product":"practice.ember"}],"products":[],"purchased_stars":150,"star_spends":{"practice.orbit":80}}', "read").outcome;
+check(wallet?.state === "owned" && wallet.practice?.ember === true && wallet.practice.purchasedStars === 150 && wallet.practice.orbit === 80 && wallet.practice.bloom === 0, "account purchases on a shared read");
+for (const spends of ['{"practice.tidal":61}', '{"practice.orbit":81}', '{"practice.bloom":1.5}', '{"practice.other":1}']) {
+  const malformed = parseUnlocks('{"unlocks":[],"products":[],"purchased_stars":80,"star_spends":' + spends + '}');
+  check(malformed !== undefined && malformed.practice === undefined, "reject invalid spend " + spends);
+}
+const confirmed = fakeTransport([{ status: 200, body: '{"product":"practice.stars.40","unlocked":true}' }]);
+const packBuy = startUnlock(options(owner, true) as never, "buy", "practice.stars.40", practiceGrants, confirmed.transport as never, { expectedUnits: 2000000, expectedStars: 0 });
+same(settle(packBuy), { state: "unlocked" }, "confirmed pack purchase");
+same(settle(packBuy), { state: "unlocked" }, "poll receipt again");
+check(confirmed.calls.length === 1 && confirmed.calls[0].body === '{"product":"practice.stars.40","expected_units":2000000,"expected_stars":0}', "one confirmed charge");
+check(startUnlock(options(owner, true) as never, "buy", "practice.ember", practiceGrants, confirmed.transport as never, { expectedUnits: -1 }) === undefined, "reject invalid confirmation");
+const mixed = fakeTransport([{ status: 409, body: "{}" }]);
+same(settle(startUnlock(options(owner, true) as never, "buy", "practice.tidal", practiceGrants, mixed.transport as never, { spendStars: 25 })), { state: "failed" }, "stale star spend");
+check(mixed.calls[0].body === '{"product":"practice.tidal","spend_stars":25}', "spend purchased portion");
 const insufficient = bearerCall(402, '{"error":"insufficient balance"}', "buy");
 same(insufficient.outcome, { state: "insufficient" }, "402 on a purchase is insufficient Dew");
 check(insufficient.fake.calls.length === 1 && insufficient.fake.calls[0].method === "POST" && insufficient.fake.calls[0].url === "http://127.0.0.1:8080/api/v1/unlocks", "purchase request");

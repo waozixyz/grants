@@ -107,7 +107,7 @@ def main():
     parser.add_argument("--practice-packs", type=Path, required=True,
                         help="folder holding practice-taichi*.zx (checked against the catalog)")
     parser.add_argument("--island", type=Path, help="a ZX01 Island image to serve instead of the fixture")
-    parser.add_argument("--ziran", type=Path, default=ROOT.parents[1] / "ziran/ziran",
+    parser.add_argument("--ziran", type=Path, default=ROOT.parents[1] / "ziran/ziran/ziran",
                         help="the Ziran compiler that runs node.test.ts")
     parser.add_argument("--then", nargs=argparse.REMAINDER, default=[],
                         help="an app check to run against the node afterwards")
@@ -171,7 +171,7 @@ def main():
             print(("ok   " if got == wanted else "FAIL ") + f"node: {name} ({got})", flush=True)
             failed += got != wanted
         # Never the user's records or account; the node is in this network.
-        private = [str(ROOT.parents[1] / "ziran/tools/private-app"), "--same-network"]
+        private = [str(ROOT.parents[1] / "ziran/ziran/tools/private-app"), "--same-network"]
         flow = subprocess.run([*private, str(args.ziran), "run", "node.test.ts"], cwd=ROOT)
         app = subprocess.run([*private, *args.then], cwd=ROOT).returncode if args.then else 0
         if failed or flow.returncode or app:

@@ -2,9 +2,9 @@
    sanitizers against the Ziran runtime library:
    cc -std=c99 -g -O1 -ffunction-sections -fdata-sections \
      -fsanitize=address,undefined -fno-sanitize-recover=all \
-     -I.. -I../../../ziran/src -iquote ../../../ziran/modules/json \
-     ../grants.c ../pack.c ../../../ziran/modules/json/host.c grants_rules.c \
-     -Wl,--gc-sections ../../../ziran/build/libzx.a -lm -o grants_rules && ./grants_rules
+     -I.. -I../../../ziran/ziran/src -iquote ../../../ziran/ziran/modules/json \
+     ../grants.c ../pack.c ../../../ziran/ziran/modules/json/host.c grants_rules.c \
+     -Wl,--gc-sections ../../../ziran/ziran/build/libzx.a -lm -o grants_rules && ./grants_rules
  */
 
 #include "../grants.h"

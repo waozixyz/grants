@@ -1,5 +1,5 @@
 {
-  "extends": "../../ziran/tsconfig.json",
-  "include": ["*.ts", "../../ziran/types/ziran-core.d.ts"],
+  "extends": "../../ziran/ziran/tsconfig.json",
+  "include": ["*.ts", "../../ziran/ziran/types/ziran-core.d.ts"],
   "exclude": ["modules", "build"]
 }

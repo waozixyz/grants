@@ -296,9 +296,9 @@ check(!packMatches([1, 256], 2, hash), "array items must be bytes");
 function word(value: number): number[] {
   return [value & 255, (value >> 8) & 255, (value >> 16) & 255, (value >> 24) & 255];
 }
-function image(revision: number, reserved: number): number[] {
+function image(revision: number, features: number): number[] {
   const body = bytesOf("island payload");
-  return bytesOf("ZX01").concat(word(revision), word(16 + body.length), word(reserved), body);
+  return bytesOf("ZX01").concat(word(revision), word(16 + body.length), word(features), body);
 }
 function hex(bytes: number[]): string {
   let text = "";
@@ -315,8 +315,12 @@ for (const revision of [0, 3, 4]) {
   const value = image(revision, 0);
   check(!imageMatches(value, value.length, hex(value)), "ZX01 revision " + revision + " refused");
 }
+for (const features of [7, 23, 39, 55]) {
+  const value = image(2, features);
+  check(imageMatches(value, value.length, hex(value)), "ZX01 features " + features);
+}
 const reserved = image(1, 1);
-check(!imageMatches(reserved, reserved.length, hex(reserved)), "reserved word must be zero");
+check(!imageMatches(reserved, reserved.length, hex(reserved)), "incomplete feature set");
 const wrongSize = image(1, 0);
 wrongSize[8] = 0;
 check(!imageMatches(wrongSize, wrongSize.length, hex(wrongSize)), "header size must be the image size");

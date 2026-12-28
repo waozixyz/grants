@@ -232,8 +232,14 @@ int zx_grants_image_matches(const unsigned char *bytes, size_t length, size_t si
     return 0;
   }
   uint32_t revision = word_at(bytes + 4);
+  uint32_t features = word_at(bytes + 12);
+  /* Older images use zero. Compact code, blocks and text (7) may also
+     include parent (16) and source line (32) sections. */
+  if (features != 0 && (features & ~(16u | 32u)) != 7u) {
+    return 0;
+  }
   return (revision == 1 || revision == 2) && word_at(bytes + 8) == length &&
-         word_at(bytes + 12) == 0 && zx_grants_pack_matches(bytes, length, size, sha256);
+         zx_grants_pack_matches(bytes, length, size, sha256);
 }
 
 /* --- Answers ---------------------------------------------------------------- */

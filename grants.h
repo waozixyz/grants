@@ -76,7 +76,7 @@ int zx_grants_pack_matches(const unsigned char *bytes, size_t length, size_t siz
 /* Whether the downloaded bytes are exactly a pinned ZX01 image: they match
    `size` and `sha256` as above and start with the ZX01 header the Ziran
    reader accepts (magic "ZX01", revision 1 or 2, the image's own size and
-   a zero reserved word). Shovey Island is delivered this way. */
+   supported feature flags). Shovey Island is delivered this way. */
 int zx_grants_image_matches(const unsigned char *bytes, size_t length, size_t size,
                             const char *sha256);
 

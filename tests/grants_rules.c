@@ -114,7 +114,7 @@ int main(void) {
   check(!zx_grants_pack_matches((const unsigned char *)"pack", 4, 3, hash), "pack size");
   check(!zx_grants_pack_matches((const unsigned char *)"pacK", 4, 4, hash), "pack hash");
 
-  /* ZX01 images: revisions 1 and 2, own size, zero reserved word. */
+  /* ZX01 images: revisions 1 and 2, own size, legacy or compact features. */
   unsigned char image[20] = {'Z', 'X', '0', '1', 1, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 'b', 'o', 'd', 'y'};
   for (unsigned revision = 0; revision < 5; revision++) {
     image[4] = (unsigned char)revision;
@@ -122,11 +122,19 @@ int main(void) {
     int ok = zx_grants_image_matches(image, sizeof image, sizeof image, hash);
     check(ok == (revision == 1 || revision == 2), "ZX01 revision");
   }
-  image[4] = 1;
-  image[12] = 1;
+  image[4] = 2;
+  for (unsigned features = 0; features < 256; features++) {
+    image[12] = (unsigned char)features;
+    zx_sha256_hex((const char *)image, sizeof image, hash);
+    int ok = zx_grants_image_matches(image, sizeof image, sizeof image, hash);
+    check(ok == (features == 0 || features == 7 || features == 23 || features == 39 || features == 55),
+          "ZX01 features");
+  }
+  image[12] = 55;
+  image[15] = 1;
   zx_sha256_hex((const char *)image, sizeof image, hash);
-  check(!zx_grants_image_matches(image, sizeof image, sizeof image, hash), "reserved word");
-  image[12] = 0;
+  check(!zx_grants_image_matches(image, sizeof image, sizeof image, hash), "unknown high feature");
+  image[15] = 0;
   image[8] = 19;
   zx_sha256_hex((const char *)image, sizeof image, hash);
   check(!zx_grants_image_matches(image, sizeof image, sizeof image, hash), "header size");
